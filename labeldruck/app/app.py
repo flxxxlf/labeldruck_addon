@@ -238,7 +238,14 @@ def index():
         label_w=LABEL_W_MM,
         label_h=LABEL_H_MM,
         heic=HEIC_SUPPORT,
+        v=ASSET_VERSION,
     )
+
+
+# Cache-Busting für Safari/PWA: neue Version des Add-ons lädt sicher neues CSS/JS
+ASSET_VERSION = str(int(max(
+    os.path.getmtime(os.path.join(os.path.dirname(__file__), "static", f)) for f in ("app.js", "style.css")
+)))
 
 
 @app.get("/manifest.webmanifest")

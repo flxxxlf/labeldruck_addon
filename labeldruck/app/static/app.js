@@ -14,7 +14,7 @@
     crop: $("cropBox"), stageLoading: $("stageLoading"), rotLeft: $("rotLeft"), rotRight: $("rotRight"),
     autoCrop: $("autoCrop"), resetCrop: $("resetCrop"), modeHint: $("modeHint"),
     sheet: $("printSheet"), sheetImg: $("sheetImg"), sheetBody: $("sheetBody"), sheetCancel: $("sheetCancel"),
-    sheetPrint: $("sheetPrint"), sheetInfo: $("sheetInfo"),
+    sheetPrint: $("sheetPrint"), sheetInfo: $("sheetInfo"), paper: $("paper"),
     actionBar: $("actionBar"), printBtn: $("printBtn"), reprintBtn: $("reprintBtn"), pdfBtn: $("pdfBtn"), newBtn: $("newBtn"),
     toast: $("toast"), toastIcon: $("toastIcon"), toastTitle: $("toastTitle"), toastText: $("toastText"), toastClose: $("toastClose"),
     busy: $("busy"), busyText: $("busyText"), chip: $("printerChip"), chipText: $("printerText"),
@@ -347,25 +347,28 @@
     return r ? LABEL_RATIO * (r.height / r.width) : LABEL_RATIO;
   }
 
-  // Wie weit der Rahmen über die Seite hinausragen darf (Anteil je Seite).
-  // So groß, dass ein Rahmen im Labelformat die ganze Seite umschließen kann.
-  function margins() {
-    const k = kRatio();
-    const h = Math.max(1, 1 / k), w = k * h;
-    return { mx: Math.max((w - 1) / 2, 0) + 0.05, my: Math.max((h - 1) / 2, 0) + 0.05 };
-  }
-  // Angezeigter Rand: nur so viel, wie der Rahmen gerade über die Seite hinausragt (+ etwas Luft)
-  function viewMargins() {
-    const c = state.crop, pad = 0.04;
-    if (!c) return { mx: pad, my: pad };
-    const { mx: maxX, my: maxY } = margins();
-    const ox = Math.max(0, -c.x, c.x + c.w - 1), oy = Math.max(0, -c.y, c.y + c.h - 1);
-    return { mx: Math.min(maxX, ox + pad), my: Math.min(maxY, oy + pad) };
+  // Grenzen: Rahmen höchstens 3× so groß wie die Seite und er muss die Seite etwas überlappen
+  const MAX_SIZE = 3, MIN_OVERLAP = 0.05;
+  function clampBox(c) {
+    const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    let { w, h } = c;
+    const down = Math.min(1, MAX_SIZE / w, MAX_SIZE / h);
+    w *= down; h *= down;
+    const up = Math.max(1, MIN_SIZE / w, MIN_SIZE / h);
+    w *= up; h *= up;
+    return {
+      x: clamp(cx - w / 2, MIN_OVERLAP - w, 1 - MIN_OVERLAP),
+      y: clamp(cy - h / 2, MIN_OVERLAP - h, 1 - MIN_OVERLAP),
+      w, h,
+    };
   }
 
-  function bounds() {
-    const { mx, my } = margins();
-    return { x0: -mx, y0: -my, x1: 1 + mx, y1: 1 + my };
+  // Größter Rahmen im Labelformat, der ganz auf der Seite liegt (Start: kein weißer Rand)
+  function insideRatioBox() {
+    const k = kRatio();
+    let h = 1, w = k;
+    if (w > 1) { w = 1; h = 1 / k; }
+    return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
   }
 
   // Rahmen im Labelformat, der die ganze Seite enthält (Rest wird weiß)
@@ -375,17 +378,14 @@
     return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
   }
 
-  function defaultCrop() { return state.lock ? coverRatioBox() : FULL(); }
+  function defaultCrop() { return state.lock ? insideRatioBox() : FULL(); }
+  function wholePageCrop() { return state.lock ? coverRatioBox() : FULL(); }
 
   // Rahmen auf Labelformat bringen, sodass der alte Rahmen hineinpasst (Mitte bleibt)
   function toRatio(c) {
-    const k = kRatio(), b = bounds();
-    const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
-    let h = Math.max(c.h, c.w / k), w = k * h;
-    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-    if (w > bw) { w = bw; h = w / k; }
-    if (h > bh) { h = bh; w = k * h; }
-    return { x: clamp(cx - w / 2, b.x0, b.x1 - w), y: clamp(cy - h / 2, b.y0, b.y1 - h), w, h };
+    const k = kRatio();
+    const h = Math.max(c.h, c.w / k), w = k * h;
+    return clampBox({ x: c.x + c.w / 2 - w / 2, y: c.y + c.h / 2 - h / 2, w, h });
   }
 
   function setLock(on) {
@@ -397,8 +397,8 @@
     });
     el.crop.classList.toggle("locked", on);
     el.modeHint.textContent = on
-      ? "Rahmen = Druckformat. Verschieben mit einem Finger, größer/kleiner an Ecken, Kanten oder mit zwei Fingern – auch über den Seitenrand hinaus (wird weiß)."
-      : "Freier Rahmen – wird mit weißem Rand ins Druckformat eingepasst. Größer/kleiner an Ecken, Kanten oder mit zwei Fingern.";
+      ? "Rahmen = Druckformat. Ein Finger: Rahmen verschieben, an den Ecken größer/kleiner. Zwei Finger: Dokument heranzoomen, verkleinern (weißer Rand) und verschieben."
+      : "Freier Rahmen – wird mit weißem Rand eingepasst. Ein Finger: verschieben, Ecken ziehen. Zwei Finger: Dokument zoomen und verschieben.";
     if (on && state.rotated) { state.crop = toRatio(state.crop); layout(); }
   }
   segButtons.forEach((b) => b.addEventListener("click", () => { setLock(b.dataset.lock === "1"); saveCurrentPage(); }));
@@ -419,6 +419,10 @@
     ctx.rotate((r * Math.PI) / 180);
     ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
     state.rotated = c;
+    // Anzeige-Canvas einmal zeichnen; Position und Zoom macht danach CSS
+    el.canvas.width = c.width;
+    el.canvas.height = c.height;
+    el.canvas.getContext("2d").drawImage(c, 0, 0);
     layout();
   }
 
@@ -439,77 +443,108 @@
   el.rotRight.addEventListener("click", () => rotate(1));
 
   // ---------- Anzeige ----------
-  let disp = { w: 0, h: 0, ox: 0, oy: 0 };
+  // Der Rahmen wird immer groß in der Bühne angezeigt (wie beim Zuschneiden in iOS Fotos);
+  // das Dokument liegt darunter. view bildet Bildkoordinaten (0..1) auf Bühnen-Pixel ab.
+  const FRAME_PAD = 30;
+  let view = { ox: 0, oy: 0, sx: 1, sy: 1 };
 
-  function layout() {
-    const src = state.rotated;
-    if (!src) return;
+  function stageSize() {
     const wrap = el.stageWrap;
-    const cs = getComputedStyle(wrap);
-    const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const wide = window.matchMedia("(min-width: 900px)").matches;
     // So hoch wie möglich, aber Kopf, Seitenleiste und schwebende Druckleiste frei lassen
     const chrome = el.pageStrip.hidden ? 190 : 270;
-    const availH = Math.max(280, Math.min(window.innerHeight * (wide ? 0.7 : 1), window.innerHeight - chrome)
-      - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
-    const { mx, my } = viewMargins();
-    const s = Math.min(availW / (src.width * (1 + 2 * mx)), availH / (src.height * (1 + 2 * my)));
-    disp = { w: Math.round(src.width * s), h: Math.round(src.height * s) };
-    disp.ox = Math.round(src.width * s * mx);
-    disp.oy = Math.round(src.height * s * my);
-    el.stage.style.width = disp.w + 2 * disp.ox + "px";
-    el.stage.style.height = disp.h + 2 * disp.oy + "px";
-    el.canvas.style.left = disp.ox + "px";
-    el.canvas.style.top = disp.oy + "px";
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const cv = el.canvas;
-    cv.style.width = disp.w + "px";
-    cv.style.height = disp.h + "px";
-    cv.width = Math.round(disp.w * dpr);
-    cv.height = Math.round(disp.h * dpr);
-    const ctx = cv.getContext("2d");
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(src, 0, 0, cv.width, cv.height);
-    if (state.crop) renderCrop();
+    const h = Math.max(300, Math.min(window.innerHeight * (wide ? 0.7 : 1), window.innerHeight - chrome));
+    return { w: wrap.clientWidth, h: Math.round(h) };
   }
 
-  function renderCrop() {
-    const c = state.crop;
+  function layout() {
+    const src = state.rotated, c = state.crop;
+    if (!src || !c) return;
+    const { w: W, h: H } = stageSize();
+    el.stage.style.width = W + "px";
+    el.stage.style.height = H + "px";
+    const cw = c.w * src.width, ch = c.h * src.height;
+    const sc = Math.min((W - 2 * FRAME_PAD) / cw, (H - 2 * FRAME_PAD) / ch);
+    const fx = (W - cw * sc) / 2, fy = (H - ch * sc) / 2;
+    view = { sx: src.width * sc, sy: src.height * sc, ox: fx - c.x * src.width * sc, oy: fy - c.y * src.height * sc };
+    render();
+  }
+
+  function setBox(node, x, y, w, h) {
+    node.style.left = x + "px"; node.style.top = y + "px";
+    node.style.width = w + "px"; node.style.height = h + "px";
+  }
+
+  function render() {
+    const c = state.crop, v = view;
     if (!c) return;
-    Object.assign(el.crop.style, {
-      left: disp.ox + c.x * disp.w + "px",
-      top: disp.oy + c.y * disp.h + "px",
-      width: c.w * disp.w + "px",
-      height: c.h * disp.h + "px",
-    });
+    setBox(el.canvas, v.ox, v.oy, v.sx, v.sy);
+    const fx = v.ox + c.x * v.sx, fy = v.oy + c.y * v.sy, fw = c.w * v.sx, fh = c.h * v.sy;
+    setBox(el.crop, fx, fy, fw, fh);
+    setBox(el.paper, fx, fy, fw, fh);   // weiß hinter dem Rahmen = weißer Rand im Druck
+  }
+  const renderCrop = render;
+
+  // Nach einer Geste den Rahmen weich wieder groß einpassen
+  let settleTimer = null;
+  function settle() {
+    clearTimeout(settleTimer);
+    el.stage.classList.add("settle");
+    layout();
+    settleTimer = setTimeout(() => el.stage.classList.remove("settle"), 320);
+  }
+
+  // Rahmen bleibt, wo er ist, solange er gut sichtbar in der Bühne liegt und nicht winzig ist
+  function frameFits() {
+    const c = state.crop, v = view, r = el.stage.getBoundingClientRect();
+    const fx = v.ox + c.x * v.sx, fy = v.oy + c.y * v.sy, fw = c.w * v.sx, fh = c.h * v.sy;
+    const m = FRAME_PAD / 2;
+    const big = fw >= (r.width - 2 * FRAME_PAD) * 0.45 || fh >= (r.height - 2 * FRAME_PAD) * 0.45;
+    return big && fx >= m && fy >= m && fx + fw <= r.width - m && fy + fh <= r.height - m;
   }
 
   window.addEventListener("resize", () => requestAnimationFrame(layout));
   window.addEventListener("orientationchange", () => setTimeout(layout, 250));
 
-  // ---------- Zuschneide-Rahmen (Pointer Events: Finger, Stift, Maus) ----------
-  // Ein Finger: verschieben, an Ecken/Kanten größer und kleiner ziehen, außerhalb neu aufziehen.
-  // Zwei Finger: Rahmen auseinander-/zusammenziehen (größer/kleiner) und gleichzeitig verschieben.
+  // ---------- Gesten ----------
+  // Ein Finger im Rahmen: Rahmen verschieben. Ein Finger an Ecke/Kante: größer/kleiner.
+  // Ein Finger außerhalb: nichts. Zwei Finger (überall): Dokument zoomen und verschieben,
+  // der Rahmen bleibt dabei stehen – so entsteht bzw. verschwindet weißer Rand.
   let drag = null;
   const pointers = new Map();     // pointerId -> {x, y} in Bildschirm-Pixeln
+  const BIG = { x0: -MAX_SIZE, y0: -MAX_SIZE, x1: 1 + MAX_SIZE, y1: 1 + MAX_SIZE };
 
-  function pointFromEvent(e) {
-    const r = el.canvas.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+  function toImg(px, py, v = view) {
+    const r = el.stage.getBoundingClientRect();
+    return { x: (px - r.left - v.ox) / v.sx, y: (py - r.top - v.oy) / v.sy };
   }
-  const toNorm = (pt) => {
-    const r = el.canvas.getBoundingClientRect();
-    return { x: (pt.x - r.left) / r.width, y: (pt.y - r.top) / r.height };
-  };
 
-  function pinchInfo() {
+  function pinchPoints() {
     const [p1, p2] = [...pointers.values()];
-    return { dist: Math.hypot(p2.x - p1.x, p2.y - p1.y), mid: toNorm({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }) };
+    return { dist: Math.max(Math.hypot(p2.x - p1.x, p2.y - p1.y), 1), mx: (p1.x + p2.x) / 2, my: (p1.y + p2.y) / 2 };
   }
 
-  function startPinch(orig) {
-    const info = pinchInfo();
-    drag = { mode: "pinch", startDist: Math.max(info.dist, 1), startMid: info.mid, orig };
+  function startPinch() {
+    // Lief gerade eine Ein-Finger-Geste, diese verwerfen
+    const orig = drag && drag.mode !== "pinch" ? drag.orig : { ...state.crop };
+    state.crop = orig;
+    render();
+    const pp = pinchPoints();
+    drag = { mode: "pinch", orig, view0: { ...view }, dist0: pp.dist, mid0: toImg(pp.mx, pp.my) };
+  }
+
+  // Dokument um Faktor f zoomen und so verschieben, dass mid0 unter mid1 liegt; Rahmen bleibt stehen
+  function zoomDocument(o, v0, f, mid0, mid1) {
+    let w = o.w / f, h = o.h / f;
+    const lim = Math.min(1, MAX_SIZE / w, MAX_SIZE / h) * Math.max(1, MIN_SIZE / w, MIN_SIZE / h);
+    w *= lim; h *= lim;
+    const fe = o.w / w;
+    const c = clampBox({ x: mid0.x + (o.x - mid1.x) / fe, y: mid0.y + (o.y - mid1.y) / fe, w, h });
+    const fx = v0.ox + o.x * v0.sx, fy = v0.oy + o.y * v0.sy;
+    const sx = v0.sx * (o.w / c.w), sy = v0.sy * (o.h / c.h);
+    state.crop = c;
+    view = { sx, sy, ox: fx - c.x * sx, oy: fy - c.y * sy };
+    render();
   }
 
   function onDown(e) {
@@ -517,23 +552,14 @@
     e.preventDefault();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { el.stage.setPointerCapture(e.pointerId); } catch (_) { /* ignorieren */ }
-
-    if (pointers.size === 2) {
-      // Zweiter Finger: in Zwei-Finger-Zoom wechseln (vom Rahmen vor dem ersten Finger aus)
-      startPinch(drag && drag.orig ? drag.orig : { ...state.crop });
-      return;
-    }
+    if (pointers.size === 2) { startPinch(); return; }
     if (pointers.size > 2 || drag) return;
 
-    const p = pointFromEvent(e);
-    let mode = e.target.dataset && e.target.dataset.mode;
-    if (!mode) mode = el.crop.contains(e.target) ? "move" : "new";
+    const mode = (e.target.dataset && e.target.dataset.mode) || (el.crop.contains(e.target) ? "move" : null);
+    if (!mode) return;            // außerhalb des Rahmens: kein neuer Rahmen
     const o = { ...state.crop };
-    drag = { id: e.pointerId, mode, start: p, orig: o };
-    if (mode === "new") {
-      const b = bounds();
-      drag.anchor = { x: clamp(p.x, b.x0, b.x1), y: clamp(p.y, b.y0, b.y1) };
-    } else if (mode.length === 2) {
+    drag = { id: e.pointerId, mode, start: toImg(e.clientX, e.clientY), orig: o };
+    if (mode.length === 2) {
       // Ecke: gegenüberliegende Ecke bleibt fest
       drag.anchor = { x: mode.includes("w") ? o.x + o.w : o.x, y: mode.includes("n") ? o.y + o.h : o.y };
     }
@@ -545,19 +571,10 @@
     const wc = Math.abs(p.x - a.x), hc = Math.abs(p.y - a.y);
     const maxW = dirX > 0 ? b.x1 - a.x : a.x - b.x0;
     const maxH = dirY > 0 ? b.y1 - a.y : a.y - b.y0;
-    let h = Math.max(hc, wc / k);
+    let h = Math.max(hc, wc / k, MIN_SIZE);
     h = Math.min(h, maxH, maxW / k);
     const w = k * h;
     return { x: dirX > 0 ? a.x : a.x - w, y: dirY > 0 ? a.y : a.y - h, w, h };
-  }
-
-  // Rahmen um seinen Mittelpunkt skalieren (Seitenverhältnis bleibt), in den Grenzen halten
-  function scaledBox(o, factor, center, b) {
-    const maxF = Math.min((b.x1 - b.x0) / o.w, (b.y1 - b.y0) / o.h);
-    const minF = MIN_SIZE / Math.min(o.w, o.h);
-    const f = clamp(factor, Math.min(minF, 1), maxF);
-    const w = o.w * f, h = o.h * f;
-    return { x: clamp(center.x - w / 2, b.x0, b.x1 - w), y: clamp(center.y - h / 2, b.y0, b.y1 - h), w, h };
   }
 
   function onMove(e) {
@@ -565,61 +582,41 @@
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!drag) return;
     e.preventDefault();
-    const b = bounds();
     const o = drag.orig, m = drag.mode;
 
     if (m === "pinch") {
       if (pointers.size < 2) return;
-      const info = pinchInfo();
-      const center = {
-        x: o.x + o.w / 2 + (info.mid.x - drag.startMid.x),
-        y: o.y + o.h / 2 + (info.mid.y - drag.startMid.y),
-      };
-      state.crop = scaledBox(o, info.dist / drag.startDist, center, b);
-      renderCrop();
+      const pp = pinchPoints();
+      zoomDocument(o, drag.view0, pp.dist / drag.dist0, drag.mid0, toImg(pp.mx, pp.my, drag.view0));
       return;
     }
     if (e.pointerId !== drag.id) return;
 
-    const p = pointFromEvent(e);
-    const q = { x: clamp(p.x, b.x0, b.x1), y: clamp(p.y, b.y0, b.y1) };
+    const p = toImg(e.clientX, e.clientY);
     const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
-
+    let c;
     if (m === "move") {
-      state.crop = { x: clamp(o.x + dx, b.x0, b.x1 - o.w), y: clamp(o.y + dy, b.y0, b.y1 - o.h), w: o.w, h: o.h };
-    } else if (state.lock && (m === "new" || m.length === 2)) {
-      const a = drag.anchor;
-      const dirX = m === "new" ? (q.x >= a.x ? 1 : -1) : (m.includes("e") ? 1 : -1);
-      const dirY = m === "new" ? (q.y >= a.y ? 1 : -1) : (m.includes("s") ? 1 : -1);
-      const box = ratioFromAnchor(a, q, dirX, dirY, b);
-      if (m === "new" || box.h >= MIN_SIZE) state.crop = box;
+      c = { x: o.x + dx, y: o.y + dy, w: o.w, h: o.h };
+    } else if (state.lock && m.length === 2) {
+      c = ratioFromAnchor(drag.anchor, p, m.includes("e") ? 1 : -1, m.includes("s") ? 1 : -1, BIG);
     } else if (state.lock) {
-      // Kante im Labelformat: Größe ändert sich proportional, gegenüberliegende Kante bleibt fest
+      // Kante im Labelformat: proportional, gegenüberliegende Kante bleibt fest
       const k = kRatio();
-      let h;
-      if (m === "n") h = o.h - dy;
-      else if (m === "s") h = o.h + dy;
-      else if (m === "w") h = (o.w - dx) / k;
-      else h = (o.w + dx) / k;
-      const f = Math.max(h, MIN_SIZE) / o.h;
-      const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
-      const center = {
-        x: m === "w" ? o.x + o.w - (o.w * f) / 2 : m === "e" ? o.x + (o.w * f) / 2 : cx,
-        y: m === "n" ? o.y + o.h - (o.h * f) / 2 : m === "s" ? o.y + (o.h * f) / 2 : cy,
-      };
-      state.crop = scaledBox(o, f, center, b);
-    } else if (m === "new") {
-      const a = drag.anchor;
-      state.crop = { x: Math.min(a.x, q.x), y: Math.min(a.y, q.y), w: Math.abs(q.x - a.x), h: Math.abs(q.y - a.y) };
+      const h = Math.max(MIN_SIZE, m === "n" ? o.h - dy : m === "s" ? o.h + dy : m === "w" ? (o.w - dx) / k : (o.w + dx) / k);
+      const w = k * h;
+      const x = m === "w" ? o.x + o.w - w : m === "e" ? o.x : o.x + o.w / 2 - w / 2;
+      const y = m === "n" ? o.y + o.h - h : m === "s" ? o.y : o.y + o.h / 2 - h / 2;
+      c = { x, y, w, h };
     } else {
       let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
-      if (m.includes("w")) x0 = clamp(o.x + dx, b.x0, x1 - MIN_SIZE);
-      if (m.includes("e")) x1 = clamp(o.x + o.w + dx, x0 + MIN_SIZE, b.x1);
-      if (m.includes("n")) y0 = clamp(o.y + dy, b.y0, y1 - MIN_SIZE);
-      if (m.includes("s")) y1 = clamp(o.y + o.h + dy, y0 + MIN_SIZE, b.y1);
-      state.crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      if (m.includes("w")) x0 = Math.min(o.x + dx, x1 - MIN_SIZE);
+      if (m.includes("e")) x1 = Math.max(o.x + o.w + dx, x0 + MIN_SIZE);
+      if (m.includes("n")) y0 = Math.min(o.y + dy, y1 - MIN_SIZE);
+      if (m.includes("s")) y1 = Math.max(o.y + o.h + dy, y0 + MIN_SIZE);
+      c = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
-    renderCrop();
+    state.crop = clampBox(c);
+    render();
   }
 
   function onUp(e) {
@@ -627,18 +624,14 @@
     pointers.delete(e.pointerId);
     if (!drag) return;
     if (drag.mode === "pinch") {
-      // Erst wenn alle Finger weg sind, ist die Geste vorbei
-      if (pointers.size > 0) return;
-    } else {
-      if (e.pointerId !== drag.id) return;
-      if (drag.mode === "new" && (state.crop.w < MIN_SIZE || state.crop.h < MIN_SIZE)) {
-        state.crop = drag.orig; // nur angetippt -> alten Rahmen behalten
-        renderCrop();
-      }
+      if (pointers.size > 0) return;   // Geste endet erst, wenn alle Finger weg sind
+    } else if (e.pointerId !== drag.id) {
+      return;
     }
+    const wasPinch = drag.mode === "pinch";
     drag = null;
     hideToast();
-    layout();          // Ansicht an den neuen Rahmen anpassen (Rand nur so groß wie nötig)
+    if (wasPinch || !frameFits()) settle();
     saveCurrentPage();
     updatePageStrip();
   }
@@ -647,15 +640,25 @@
   el.stage.addEventListener("pointermove", onMove);
   el.stage.addEventListener("pointerup", onUp);
   el.stage.addEventListener("pointercancel", onUp);
-  // iOS: Scrollen/Zoomen der Seite während des Ziehens verhindern
+  // iOS: Scrollen/Zoomen der Seite während der Gesten verhindern
   el.stageWrap.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
   ["gesturestart", "gesturechange"].forEach((t) => el.stageWrap.addEventListener(t, (e) => e.preventDefault()));
-  // Auch ein Ziehen im dunklen Rand um das Bild startet einen neuen Rahmen / Zwei-Finger-Geste
-  el.stageWrap.addEventListener("pointerdown", (e) => { if (e.target === el.stageWrap) onDown(e); });
+
+  // Mausrad / Trackpad (iPad mit Tastatur, Computer): Dokument zoomen
+  let wheelTimer = null;
+  el.stage.addEventListener("wheel", (e) => {
+    if (!state.crop || drag) return;
+    e.preventDefault();
+    const o = { ...state.crop }, v0 = { ...view };
+    const mid = toImg(e.clientX, e.clientY);
+    zoomDocument(o, v0, Math.exp(-e.deltaY * 0.0025), mid, mid);
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { settle(); saveCurrentPage(); }, 250);
+  }, { passive: false });
 
   // ---------- Zuschneiden ----------
   el.resetCrop.addEventListener("click", () => {
-    state.crop = defaultCrop();
+    state.crop = wholePageCrop();
     hideToast();
     layout();
     saveCurrentPage();

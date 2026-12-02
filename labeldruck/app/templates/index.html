@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon" href="static/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="static/favicon.png">
 
-  <link rel="stylesheet" href="static/style.css">
+  <link rel="stylesheet" href="static/style.css?v={{ v }}">
 </head>
 <body>
   <div class="backdrop" aria-hidden="true"></div>
@@ -86,6 +86,7 @@
         <div class="stage-card glass">
           <div id="stageWrap" class="stage-wrap">
             <div id="stage" class="stage">
+              <div id="paper" class="paper"></div>
               <canvas id="imageCanvas"></canvas>
               <div id="cropBox" class="crop">
                 <div class="grid"></div>
@@ -105,7 +106,7 @@
           </button>
           <button type="button" role="radio" data-lock="0" aria-checked="false">Frei</button>
         </div>
-        <p id="modeHint" class="mode-hint">Rahmen = Druckformat. Verschieben mit einem Finger, größer/kleiner an Ecken, Kanten oder mit zwei Fingern – auch über den Seitenrand hinaus (wird weiß).</p>
+        <p id="modeHint" class="mode-hint">Rahmen = Druckformat. Ein Finger: Rahmen verschieben, an den Ecken größer/kleiner. Zwei Finger: Dokument heranzoomen, verkleinern (weißer Rand) und verschieben.</p>
 
         <div class="tools">
           <button id="rotLeft" class="tool" type="button">
@@ -181,6 +182,6 @@
 
   <div id="busy" class="busy" hidden><div class="busy-card glass"><div class="spinner"></div><span id="busyText">Bitte warten …</span></div></div>
 
-  <script src="static/app.js"></script>
+  <script src="static/app.js?v={{ v }}"></script>
 </body>
 </html>

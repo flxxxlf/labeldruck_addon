@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- Neue Bedienung beim Zuschneiden: ein Finger verschiebt den Rahmen oder zieht ihn an den Ecken
+  größer/kleiner; außerhalb des Rahmens wird kein neuer Rahmen mehr aufgezogen.
+- Zwei Finger zoomen und verschieben das Dokument unter dem Rahmen. Kleiner als der Rahmen
+  ergibt einen weißen Rand. Anfangs gibt es keinen Rand.
+- Der Bereich außerhalb der Seite wird schlicht weiß statt gestreift angezeigt.
+- Rahmen wird nach der Geste wieder groß eingepasst; Mausrad zoomt am Computer.
+- CSS/JS mit Versionsparameter, damit Safari/PWA nach Updates sicher die neue Oberfläche lädt.
+
 ## 1.4.3
 
 - Kurzbefehl: Hat iOS das geteilte PDF in HTML („Rich Text“) umgewandelt, werden eingebettete

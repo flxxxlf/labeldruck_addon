@@ -10,13 +10,14 @@ Zebra-Labeldrucker drucken – optimiert für iPhone und iPad.
 - **Upload** von PDF, PNG, JPG und HEIC (iPhone-Fotos) – per Datei, Drag & Drop oder
   **aus der Zwischenablage einfügen**. Bei mehrseitigen PDFs wird die Seite über Miniaturen gewählt;
   Zuschnitt und Drehung bleiben je Seite erhalten.
-- **Zuschneide-Rahmen** in der Vorschau: mit dem Finger verschieben, an den Ecken ziehen
-  oder außerhalb einen neuen Rahmen aufziehen.
+- **Zuschneiden wie in iOS Fotos**: Der Rahmen liegt anfangs genau auf der Seite (kein Rand).
+  **Ein Finger** im Rahmen verschiebt ihn, an den **Ecken** wird er größer/kleiner. Außerhalb des
+  Rahmens passiert nichts – es wird kein neuer Rahmen aufgezogen.
+- **Zwei Finger** (solange beide auf dem Bildschirm sind): Dokument heranzoomen, verkleinern und
+  verschieben. Wird das Dokument kleiner als der Rahmen, entsteht ein **weißer Rand** – genau so
+  wird gedruckt. Am Computer/iPad mit Trackpad zoomt das Mausrad.
 - **Labelformat oder Frei**: Im Modus „Labelformat 104×210“ hat der Rahmen fest das Druckformat –
   genau was im Rahmen liegt, wird gedruckt. Im Modus „Frei“ wird mit weißem Rand eingepasst.
-- **Über den Rand hinaus**: Der Rahmen darf über die Seite hinausragen. Der Bereich außerhalb
-  (weiß gestreift) wird weiß gedruckt – nichts wird abgeschnitten.
-- **Rahmen größer/kleiner**: an Ecken und Kanten ziehen oder mit zwei Fingern auseinander-/zusammenziehen.
 - **Vollbild-Druckvorschau** nach Tipp auf „Drucken“ – genau das Bild, das gedruckt wird
   (antippen zum Vergrößern, um Barcodes zu prüfen), dann **Jetzt drucken**.
 - **Drehen** in 90-Grad-Schritten (der Rahmen dreht mit).
@@ -142,7 +143,8 @@ einer Fehlermeldung, die sagt, was im Kurzbefehl zu ändern ist.
    Über `http://<HA-IP>:8099` erlaubt iOS keinen direkten Zugriff auf die Zwischenablage – dann
    erscheint ein Feld: gedrückt halten → **Einfügen**.
 2. Bei mehrseitigen PDFs die Seite oben über die Miniaturen wählen.
-3. Bei Bedarf drehen und den Rahmen anpassen oder **Automatisch zuschneiden** antippen.
+3. Bei Bedarf drehen, den Rahmen anpassen (ein Finger) bzw. das Dokument zoomen (zwei Finger)
+   oder **Automatisch zuschneiden** antippen. **Ganze Seite** zeigt die komplette Seite im Labelformat.
 4. **Drucken** antippen: Die Vollbild-Vorschau zeigt genau das Schwarzweiß-Bild, das gedruckt wird.
    Antippen vergrößert es (Barcodes prüfen). Mit **Jetzt drucken** bestätigen.
 5. Grüne Meldung bei Erfolg, rote Meldung mit Fehlertext bei Problemen.
