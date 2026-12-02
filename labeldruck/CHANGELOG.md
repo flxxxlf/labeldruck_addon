@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0
+
+- Neues Design im Stil von iOS 26 (Glas-Optik, schwebende Druckleiste, Dunkelmodus).
+- Zuschnitt „Labelformat 104×210“: Rahmen hat fest das Druckformat, was darin liegt, wird gedruckt.
+  Alternativ „Frei“.
+- Live-Druckvorschau beim Zuschneiden (iPhone: kleines Vorschaubild in der Ecke).
+- Einfügen aus der Zwischenablage (Bild oder PDF).
+- Seitenauswahl mit Miniaturen; Zuschnitt und Drehung bleiben je Seite erhalten.
+- Statusanzeige „Labeldrucker bereit“, Erfolgsmeldung ohne Auftragsnummer.
+- Neues, minimalistisches Symbol.
+
 ## 1.0.0
 
 - Erste Version: Upload von PDF/PNG/JPG/HEIC, Seitenauswahl, Zuschneiden, Drehen,

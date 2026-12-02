@@ -3,27 +3,34 @@
   "use strict";
 
   const LABEL_W = 104, LABEL_H = 210;
+  const LABEL_RATIO = LABEL_W / LABEL_H;
   const MIN_SIZE = 0.03; // kleinste Rahmengröße (Anteil)
 
   const $ = (id) => document.getElementById(id);
   const el = {
     uploadView: $("uploadView"), editView: $("editView"), dropZone: $("dropZone"), fileInput: $("fileInput"),
-    fileName: $("fileName"), pageNav: $("pageNav"), pageSelect: $("pageSelect"), prevPage: $("prevPage"),
-    nextPage: $("nextPage"), stageWrap: $("stageWrap"), stage: $("stage"), canvas: $("imageCanvas"),
+    pasteBtn: $("pasteBtn"), pasteZone: $("pasteZone"), pasteHint: $("pasteHint"),
+    pageStrip: $("pageStrip"), stageWrap: $("stageWrap"), stage: $("stage"), canvas: $("imageCanvas"),
     crop: $("cropBox"), stageLoading: $("stageLoading"), rotLeft: $("rotLeft"), rotRight: $("rotRight"),
     autoCrop: $("autoCrop"), resetCrop: $("resetCrop"), result: $("resultCanvas"), orientHint: $("orientHint"),
-    printBtn: $("printBtn"), reprintBtn: $("reprintBtn"), pdfBtn: $("pdfBtn"), newBtn: $("newBtn"),
-    statusBox: $("statusBox"), statusIcon: $("statusIcon"), statusTitle: $("statusTitle"), statusText: $("statusText"),
+    pip: $("pip"), pipCanvas: $("pipCanvas"), modeHint: $("modeHint"),
+    actionBar: $("actionBar"), printBtn: $("printBtn"), reprintBtn: $("reprintBtn"), pdfBtn: $("pdfBtn"), newBtn: $("newBtn"),
+    toast: $("toast"), toastIcon: $("toastIcon"), toastTitle: $("toastTitle"), toastText: $("toastText"), toastClose: $("toastClose"),
     busy: $("busy"), busyText: $("busyText"), chip: $("printerChip"), chipText: $("printerText"),
   };
+  const segButtons = [...document.querySelectorAll(".segmented button")];
+
+  const FULL = () => ({ x: 0, y: 0, w: 1, h: 1 });
 
   const state = {
-    id: null, pages: 1, page: 1, name: "",
+    id: null, pages: 1, page: 1,
+    lock: true,                          // Rahmen im Labelformat 104:210
     rotation: 0,
-    crop: { x: 0, y: 0, w: 1, h: 1 },   // normiert auf das gedrehte Bild
+    crop: FULL(),                        // normiert auf das gedrehte Bild
+    pageState: {},                       // je Seite: { rotation, crop, edited }
     img: null,                           // Vorschau der aktuellen Seite (ungedreht)
     rotated: null,                       // Canvas mit gedrehter Vorschau
-    lastPrint: null,                     // Parameter des letzten Druckauftrags
+    lastPrint: null,
   };
 
   // ---------- Hilfen ----------
@@ -52,18 +59,23 @@
     return data;
   }
 
-  function showStatus(kind, title, text) {
-    el.statusBox.hidden = false;
-    el.statusBox.className = "status " + kind;
-    el.statusIcon.textContent = kind === "ok" ? "✓" : "✕";
-    el.statusTitle.textContent = title;
-    el.statusText.textContent = text || "";
-    el.statusBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  let toastTimer = null;
+  function toast(kind, title, text, { reprint = false, autohide = 0 } = {}) {
+    clearTimeout(toastTimer);
+    el.toast.hidden = false;
+    el.toast.className = "toast glass " + kind;
+    el.toastIcon.textContent = kind === "ok" ? "✓" : "!";
+    el.toastTitle.textContent = title;
+    el.toastText.textContent = text || "";
+    el.toastText.hidden = !text;
+    el.reprintBtn.hidden = !reprint;
+    el.reprintBtn.textContent = kind === "ok" ? "Nochmal drucken" : "Erneut versuchen";
+    // Animation neu starten
+    el.toast.style.animation = "none"; void el.toast.offsetWidth; el.toast.style.animation = "";
+    if (autohide) toastTimer = setTimeout(hideToast, autohide);
   }
-  function clearStatus() {
-    el.statusBox.hidden = true;
-    el.reprintBtn.hidden = true;
-  }
+  function hideToast() { clearTimeout(toastTimer); el.toast.hidden = true; }
+  el.toastClose.addEventListener("click", hideToast);
 
   function params() {
     return { id: state.id, page: state.page, rotation: state.rotation, crop: { ...state.crop } };
@@ -78,18 +90,19 @@
       el.chip.title = `${s.printer} @ ${s.host}:${s.port}\n${s.detail || ""}`;
       if (s.reachable === true) {
         el.chip.classList.add("ok");
-        el.chipText.textContent = `${s.printer} bereit`;
+        el.chipText.textContent = "Labeldrucker bereit";
       } else if (s.reachable === false) {
         el.chip.classList.add("err");
-        el.chipText.textContent = `${s.printer} nicht erreichbar`;
+        el.chipText.textContent = "Labeldrucker nicht erreichbar";
       } else {
-        el.chipText.textContent = s.printer;
+        el.chipText.textContent = "Labeldrucker";
       }
     } catch (_) {
       el.chipText.textContent = "Status unbekannt";
     }
   }
   el.chip.addEventListener("click", () => {
+    el.chip.classList.remove("ok", "err");
     el.chipText.textContent = "Prüfe …";
     loadPrinterStatus();
   });
@@ -97,28 +110,23 @@
   // ---------- Upload ----------
   async function upload(file) {
     if (!file) return;
-    clearStatus();
-    busy(true, "Datei wird hochgeladen …");
+    hideToast();
+    busy(true, "Wird geladen …");
     try {
       const fd = new FormData();
-      fd.append("file", file, file.name || "label");
+      fd.append("file", file, file.name || "zwischenablage");
       const data = await api("api/upload", fd);
-      Object.assign(state, { id: data.id, pages: data.pages, page: 1, name: data.name, rotation: 0, lastPrint: null });
-      el.fileName.textContent = data.name;
-      el.pageSelect.innerHTML = "";
-      for (let i = 1; i <= data.pages; i++) {
-        const o = document.createElement("option");
-        o.value = i; o.textContent = `Seite ${i} von ${data.pages}`;
-        el.pageSelect.appendChild(o);
-      }
-      el.pageNav.hidden = data.pages < 2;
+      Object.assign(state, { id: data.id, pages: data.pages, page: 1, rotation: 0, crop: FULL(), pageState: {}, lastPrint: null });
+      buildPageStrip();
       el.uploadView.hidden = true;
       el.editView.hidden = false;
+      el.actionBar.hidden = false;
+      resetPasteZone();
       busy(false);
       await loadPage(1);
     } catch (e) {
       busy(false);
-      alert("Upload fehlgeschlagen:\n" + e.message);
+      toast("err", "Datei konnte nicht geladen werden", e.message);
     } finally {
       el.fileInput.value = "";
     }
@@ -133,15 +141,111 @@
   }));
   el.dropZone.addEventListener("drop", (e) => upload(e.dataTransfer.files[0]));
 
+  // ---------- Zwischenablage ----------
+  const EXT = { "application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg", "image/heic": "heic", "image/heif": "heif", "image/gif": "gif", "image/webp": "webp", "image/tiff": "tif" };
+  const usable = (type) => type === "application/pdf" || type.startsWith("image/");
+  const asFile = (blob, type) => new File([blob], `zwischenablage.${EXT[type] || "bin"}`, { type });
+
+  function resetPasteZone() {
+    el.pasteZone.hidden = true;
+    el.pasteHint.hidden = true;
+    el.pasteZone.textContent = "";
+  }
+
+  function showPasteZone() {
+    el.pasteZone.hidden = false;
+    el.pasteHint.hidden = false;
+    el.pasteZone.focus();
+  }
+
+  el.pasteBtn.addEventListener("click", async () => {
+    // Moderne Variante (nur über HTTPS, z. B. Home-Assistant-App/Ingress)
+    if (navigator.clipboard && navigator.clipboard.read) {
+      try {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const type = item.types.find(usable);
+          if (type) return upload(asFile(await item.getType(type), type));
+        }
+        toast("err", "Nichts zum Einfügen", "In der Zwischenablage liegt kein Bild und kein PDF.", { autohide: 5000 });
+        return;
+      } catch (_) { /* Zugriff verweigert -> Einfüge-Feld anzeigen */ }
+    }
+    // Fallback (http://<HA-IP>:8099): Einfüge-Feld, lange drücken → „Einfügen“
+    showPasteZone();
+  });
+
+  function fileFromClipboardEvent(e) {
+    const dt = e.clipboardData;
+    if (!dt) return null;
+    if (dt.files && dt.files.length) {
+      const f = [...dt.files].find((x) => usable(x.type) || !x.type);
+      if (f) return f;
+    }
+    for (const it of dt.items || []) {
+      if (it.kind === "file" && usable(it.type)) {
+        const f = it.getAsFile();
+        if (f) return f.name ? f : asFile(f, it.type);
+      }
+    }
+    return null;
+  }
+
+  document.addEventListener("paste", (e) => {
+    const f = fileFromClipboardEvent(e);
+    e.preventDefault();
+    if (f) {
+      upload(f);
+    } else {
+      el.pasteZone.textContent = "";
+      toast("err", "Nichts zum Einfügen", "Bitte ein Bild oder PDF kopieren (nicht nur Text).", { autohide: 5000 });
+    }
+  });
+  // Getippten Text im Einfüge-Feld sofort verwerfen
+  el.pasteZone.addEventListener("input", () => { el.pasteZone.textContent = ""; });
+
   // ---------- Seiten ----------
+  function buildPageStrip() {
+    el.pageStrip.innerHTML = "";
+    el.pageStrip.hidden = state.pages < 2;
+    if (state.pages < 2) return;
+    for (let i = 1; i <= state.pages; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "page-thumb";
+      b.dataset.page = i;
+      b.innerHTML = `<img alt="" loading="lazy" src="api/thumb/${state.id}/${i}"><span class="check">✓</span><span>Seite ${i}</span>`;
+      b.addEventListener("click", () => i !== state.page && loadPage(i));
+      el.pageStrip.appendChild(b);
+    }
+  }
+
+  function updatePageStrip() {
+    for (const b of el.pageStrip.children) {
+      const n = parseInt(b.dataset.page, 10);
+      b.classList.toggle("active", n === state.page);
+      b.classList.toggle("edited", !!(state.pageState[n] && state.pageState[n].edited));
+      if (n === state.page) b.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    }
+  }
+
+  function saveCurrentPage(edited = true) {
+    if (!state.id) return;
+    const prev = state.pageState[state.page];
+    state.pageState[state.page] = {
+      rotation: state.rotation, crop: { ...state.crop }, edited: edited || !!(prev && prev.edited),
+    };
+  }
+
   function loadPage(n) {
+    if (state.img) saveCurrentPage(false);
     state.page = n;
-    state.crop = { x: 0, y: 0, w: 1, h: 1 };
-    el.pageSelect.value = String(n);
-    el.prevPage.disabled = n <= 1;
-    el.nextPage.disabled = n >= state.pages;
+    const saved = state.pageState[n];
+    state.rotation = saved ? saved.rotation : 0;
+    state.crop = saved ? { ...saved.crop } : null; // null = nach dem Laden Standard setzen
+    updatePageStrip();
     el.stageLoading.hidden = false;
-    clearStatus();
+    hideToast();
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -149,19 +253,66 @@
         state.img = img;
         el.stageLoading.hidden = true;
         buildRotated();
+        if (!state.crop) state.crop = defaultCrop();
+        renderCrop();
         resolve();
       };
       img.onerror = () => {
         el.stageLoading.hidden = true;
-        showStatus("err", "Seite konnte nicht geladen werden", "Bitte die Datei erneut hochladen.");
+        toast("err", "Seite konnte nicht geladen werden", "Bitte die Datei erneut auswählen.");
         resolve();
       };
       img.src = `api/preview/${state.id}/${n}`;
     });
   }
-  el.pageSelect.addEventListener("change", () => loadPage(parseInt(el.pageSelect.value, 10)));
-  el.prevPage.addEventListener("click", () => state.page > 1 && loadPage(state.page - 1));
-  el.nextPage.addEventListener("click", () => state.page < state.pages && loadPage(state.page + 1));
+
+  // ---------- Labelformat-Rahmen ----------
+  // Breite/Höhe-Verhältnis des Rahmens in normierten Koordinaten des gedrehten Bildes
+  function kRatio() {
+    const r = state.rotated;
+    return r ? LABEL_RATIO * (r.height / r.width) : LABEL_RATIO;
+  }
+
+  function largestRatioBox() {
+    const k = kRatio();
+    let h = 1, w = k;
+    if (w > 1) { w = 1; h = 1 / k; }
+    return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
+  }
+
+  function defaultCrop() { return state.lock ? largestRatioBox() : FULL(); }
+
+  // Rahmen auf Labelformat bringen, Mittelpunkt und Höhe möglichst behalten
+  function toRatio(c) {
+    const k = kRatio();
+    const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    let h = Math.max(c.h, c.w / k), w = k * h;   // so, dass der alte Rahmen hineinpasst
+    if (w > 1) { w = 1; h = w / k; }
+    if (h > 1) { h = 1; w = k; }
+    return { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w, h };
+  }
+
+  // Passt ein Labelformat-Rahmen um diesen Inhalt komplett ins Bild?
+  function ratioFits(c) {
+    const k = kRatio();
+    const h = Math.max(c.h, c.w / k);
+    return h <= 1 + 1e-6 && k * h <= 1 + 1e-6;
+  }
+
+  function setLock(on) {
+    state.lock = on;
+    segButtons.forEach((b) => {
+      const active = (b.dataset.lock === "1") === on;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-checked", String(active));
+    });
+    el.crop.classList.toggle("locked", on);
+    el.modeHint.textContent = on
+      ? "Der Rahmen hat genau das Druckformat – was darin liegt, wird gedruckt."
+      : "Freier Rahmen – das Ergebnis wird mit weißem Rand ins Druckformat eingepasst.";
+    if (on && state.rotated) { state.crop = toRatio(state.crop); renderCrop(); }
+  }
+  segButtons.forEach((b) => b.addEventListener("click", () => { setLock(b.dataset.lock === "1"); saveCurrentPage(); }));
 
   // ---------- Drehen ----------
   function buildRotated() {
@@ -183,14 +334,17 @@
   }
 
   function rotate(dir) {
+    if (!state.rotated) return;
     const c = state.crop;
-    // Rahmen mitdrehen
     state.crop = dir > 0
       ? { x: 1 - (c.y + c.h), y: c.x, w: c.h, h: c.w }
       : { x: c.y, y: 1 - (c.x + c.w), w: c.h, h: c.w };
     state.rotation = (state.rotation + (dir > 0 ? 90 : 270)) % 360;
-    clearStatus();
+    hideToast();
     buildRotated();
+    if (state.lock) state.crop = toRatio(state.crop);
+    renderCrop();
+    saveCurrentPage();
   }
   el.rotLeft.addEventListener("click", () => rotate(-1));
   el.rotRight.addEventListener("click", () => rotate(1));
@@ -205,7 +359,7 @@
     const cs = getComputedStyle(wrap);
     const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const wide = window.matchMedia("(min-width: 900px)").matches;
-    const availH = Math.max(260, window.innerHeight * (wide ? 0.72 : 0.6));
+    const availH = Math.max(260, window.innerHeight * (wide ? 0.58 : 0.52));
     const s = Math.min(availW / src.width, availH / src.height);
     disp = { w: Math.round(src.width * s), h: Math.round(src.height * s) };
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -217,11 +371,12 @@
     const ctx = cv.getContext("2d");
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, 0, 0, cv.width, cv.height);
-    renderCrop();
+    if (state.crop) renderCrop();
   }
 
   function renderCrop() {
     const c = state.crop;
+    if (!c) return;
     Object.assign(el.crop.style, {
       left: c.x * disp.w + "px",
       top: c.y * disp.h + "px",
@@ -235,14 +390,17 @@
   function scheduleResult() {
     if (resultPending) return;
     resultPending = true;
-    requestAnimationFrame(() => { resultPending = false; renderResult(); });
+    requestAnimationFrame(() => {
+      resultPending = false;
+      drawResult(el.result, 340);
+      drawResult(el.pipCanvas, el.pip.classList.contains("big") ? 280 : 120);
+    });
   }
 
-  function renderResult() {
+  function drawResult(cv, width) {
     const src = state.rotated;
-    if (!src) return;
-    const cv = el.result;
-    const W = 312, H = Math.round(312 * LABEL_H / LABEL_W);
+    if (!src || !state.crop) return;
+    const W = width, H = Math.round(width / LABEL_RATIO);
     if (cv.width !== W) { cv.width = W; cv.height = H; }
     const ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff";
@@ -254,9 +412,10 @@
     const dw = sw * s, dh = sh * s;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(src, sx, sy, sw, sh, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    // Hinweis, wenn der Ausschnitt quer liegt
-    el.orientHint.hidden = !(sw > sh * 1.15);
+    if (cv === el.result) el.orientHint.hidden = !(sw > sh * 1.15);
   }
+
+  el.pip.addEventListener("click", () => { el.pip.classList.toggle("big"); scheduleResult(); });
 
   window.addEventListener("resize", () => requestAnimationFrame(layout));
   window.addEventListener("orientationchange", () => setTimeout(layout, 250));
@@ -270,45 +429,62 @@
   }
 
   function onDown(e) {
-    if (!state.rotated || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (!state.rotated || !state.crop || (e.pointerType === "mouse" && e.button !== 0)) return;
     if (drag) return; // nur ein Finger
     e.preventDefault();
     const p = pointFromEvent(e);
     let mode = e.target.dataset && e.target.dataset.mode;
     if (!mode) mode = el.crop.contains(e.target) ? "move" : "new";
-    drag = { id: e.pointerId, mode, start: p, orig: { ...state.crop } };
+    const o = { ...state.crop };
+    drag = { id: e.pointerId, mode, start: p, orig: o };
     if (mode === "new") {
       drag.anchor = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    } else if (mode.length === 2) {
+      // Ecke: gegenüberliegende Ecke bleibt fest
+      drag.anchor = { x: mode.includes("w") ? o.x + o.w : o.x, y: mode.includes("n") ? o.y + o.h : o.y };
     }
     try { el.stage.setPointerCapture(e.pointerId); } catch (_) { /* ignorieren */ }
+  }
+
+  // Rahmen im Labelformat von einem festen Ankerpunkt aus aufziehen
+  function ratioFromAnchor(a, p, dirX, dirY) {
+    const k = kRatio();
+    const wc = Math.abs(p.x - a.x), hc = Math.abs(p.y - a.y);
+    const maxW = dirX > 0 ? 1 - a.x : a.x;
+    const maxH = dirY > 0 ? 1 - a.y : a.y;
+    let h = Math.max(hc, wc / k);
+    h = Math.min(h, maxH, maxW / k);
+    const w = k * h;
+    return { x: dirX > 0 ? a.x : a.x - w, y: dirY > 0 ? a.y : a.y - h, w, h };
   }
 
   function onMove(e) {
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     const p = pointFromEvent(e);
+    const q = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
     const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
-    const o = drag.orig;
-    let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+    const o = drag.orig, m = drag.mode;
 
-    if (drag.mode === "move") {
-      const nx = clamp(o.x + dx, 0, 1 - o.w), ny = clamp(o.y + dy, 0, 1 - o.h);
-      state.crop = { x: nx, y: ny, w: o.w, h: o.h };
-      renderCrop();
-      return;
-    }
-    if (drag.mode === "new") {
-      const a = drag.anchor, q = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    if (m === "move") {
+      state.crop = { x: clamp(o.x + dx, 0, 1 - o.w), y: clamp(o.y + dy, 0, 1 - o.h), w: o.w, h: o.h };
+    } else if (state.lock && (m === "new" || m.length === 2)) {
+      const a = drag.anchor;
+      const dirX = m === "new" ? (q.x >= a.x ? 1 : -1) : (m.includes("e") ? 1 : -1);
+      const dirY = m === "new" ? (q.y >= a.y ? 1 : -1) : (m.includes("s") ? 1 : -1);
+      const box = ratioFromAnchor(a, q, dirX, dirY);
+      if (m === "new" || box.h >= MIN_SIZE) state.crop = box;
+    } else if (m === "new") {
+      const a = drag.anchor;
       state.crop = { x: Math.min(a.x, q.x), y: Math.min(a.y, q.y), w: Math.abs(q.x - a.x), h: Math.abs(q.y - a.y) };
-      renderCrop();
-      return;
+    } else {
+      let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+      if (m.includes("w")) x0 = clamp(o.x + dx, 0, x1 - MIN_SIZE);
+      if (m.includes("e")) x1 = clamp(o.x + o.w + dx, x0 + MIN_SIZE, 1);
+      if (m.includes("n")) y0 = clamp(o.y + dy, 0, y1 - MIN_SIZE);
+      if (m.includes("s")) y1 = clamp(o.y + o.h + dy, y0 + MIN_SIZE, 1);
+      state.crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
-    const m = drag.mode;
-    if (m.includes("w")) x0 = clamp(o.x + dx, 0, x1 - MIN_SIZE);
-    if (m.includes("e")) x1 = clamp(o.x + o.w + dx, x0 + MIN_SIZE, 1);
-    if (m.includes("n")) y0 = clamp(o.y + dy, 0, y1 - MIN_SIZE);
-    if (m.includes("s")) y1 = clamp(o.y + o.h + dy, y0 + MIN_SIZE, 1);
-    state.crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     renderCrop();
   }
 
@@ -319,7 +495,9 @@
       renderCrop();
     }
     drag = null;
-    clearStatus();
+    hideToast();
+    saveCurrentPage();
+    updatePageStrip();
   }
 
   el.stage.addEventListener("pointerdown", onDown);
@@ -327,26 +505,41 @@
   el.stage.addEventListener("pointerup", onUp);
   el.stage.addEventListener("pointercancel", onUp);
   // iOS: Scrollen/Zoomen während des Ziehens verhindern
-  el.stage.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+  el.stageWrap.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
   // Auch ein Ziehen im dunklen Rand um das Bild startet einen neuen Rahmen
   el.stageWrap.addEventListener("pointerdown", (e) => { if (e.target === el.stageWrap) onDown(e); });
 
   // ---------- Zuschneiden ----------
   el.resetCrop.addEventListener("click", () => {
-    state.crop = { x: 0, y: 0, w: 1, h: 1 };
-    clearStatus();
+    state.crop = defaultCrop();
+    hideToast();
     renderCrop();
+    saveCurrentPage();
   });
 
   el.autoCrop.addEventListener("click", async () => {
     busy(true, "Weißer Rand wird entfernt …");
     try {
       const data = await api("api/autocrop", { id: state.id, page: state.page, rotation: state.rotation });
-      state.crop = data.crop;
-      clearStatus();
+      hideToast();
+      if (state.lock) {
+        if (ratioFits(data.crop)) {
+          state.crop = toRatio(data.crop);
+        } else {
+          // Inhalt passt nicht ins Hochformat -> frei zuschneiden, Hinweis zum Drehen
+          setLock(false);
+          state.crop = data.crop;
+          toast("err", "Passt nicht ins Labelformat",
+            "Der Inhalt liegt quer. Auf „Frei“ umgestellt – zum Vergrößern einmal drehen.", { autohide: 7000 });
+        }
+      } else {
+        state.crop = data.crop;
+      }
       renderCrop();
+      saveCurrentPage();
+      updatePageStrip();
     } catch (e) {
-      showStatus("err", "Automatisches Zuschneiden nicht möglich", e.message);
+      toast("err", "Automatisch zuschneiden nicht möglich", e.message);
     } finally {
       busy(false);
     }
@@ -358,20 +551,17 @@
     el.reprintBtn.disabled = true;
     busy(true, "Wird gedruckt …");
     try {
-      const data = await api("api/print", p);
+      await api("api/print", p);
       state.lastPrint = p;
-      showStatus("ok", "Gedruckt!", data.job
-        ? `Auftrag ${data.job} wurde an den Drucker gesendet.`
-        : "Der Auftrag wurde an den Drucker gesendet.");
+      toast("ok", "Gedruckt", "Das Label kommt gleich aus dem Labeldrucker.", { reprint: true });
       if (navigator.vibrate) navigator.vibrate(60);
     } catch (e) {
       state.lastPrint = p;
-      showStatus("err", "Druck fehlgeschlagen", e.message);
+      toast("err", "Druck fehlgeschlagen", e.message, { reprint: true });
     } finally {
       busy(false);
       el.printBtn.disabled = false;
       el.reprintBtn.disabled = false;
-      el.reprintBtn.hidden = !state.lastPrint;
     }
   }
 
@@ -403,19 +593,21 @@
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) {
       if (win) win.close();
-      showStatus("err", "PDF konnte nicht erstellt werden", e.message);
+      toast("err", "PDF konnte nicht erstellt werden", e.message);
     } finally {
       busy(false);
     }
   });
 
   el.newBtn.addEventListener("click", () => {
-    Object.assign(state, { id: null, img: null, rotated: null, lastPrint: null, rotation: 0 });
-    clearStatus();
+    Object.assign(state, { id: null, img: null, rotated: null, crop: null, lastPrint: null, rotation: 0, pageState: {} });
+    hideToast();
     el.editView.hidden = true;
+    el.actionBar.hidden = true;
     el.uploadView.hidden = false;
     window.scrollTo(0, 0);
   });
 
+  setLock(true);
   loadPrinterStatus();
 })();

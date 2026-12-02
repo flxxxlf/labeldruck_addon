@@ -255,6 +255,28 @@ def preview(job_id: str, page: int):
     return resp
 
 
+@app.get("/api/thumb/<job_id>/<int:page>")
+def thumb(job_id: str, page: int):
+    """Kleine Seitenvorschau für die Seitenauswahl (schnell, ohne Vollrender)."""
+    d = job_dir(job_id)
+    cached = d / f"thumb-{page}.jpg"
+    if not cached.exists():
+        src = d / "source.pdf"
+        if src.exists():
+            imgs = convert_from_path(str(src), dpi=36, first_page=page, last_page=page)
+            if not imgs:
+                abort(404)
+            img = imgs[0]
+        else:
+            img = Image.open(d / "source.png")
+        img = flatten(img)
+        img.thumbnail((240, 240), Image.Resampling.LANCZOS)
+        img.save(cached, "JPEG", quality=80)
+    resp = send_file(cached, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "private, max-age=3600"
+    return resp
+
+
 @app.post("/api/autocrop")
 def autocrop():
     data = request.get_json(silent=True) or {}

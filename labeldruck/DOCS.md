@@ -6,9 +6,14 @@ Zebra-Labeldrucker drucken – optimiert für iPhone und iPad.
 
 ## Funktionen
 
-- **Upload** von PDF, PNG, JPG und HEIC (iPhone-Fotos). Bei mehrseitigen PDFs ist die Seite wählbar.
-- **Zuschneide-Rahmen** in der Vorschau: mit dem Finger verschieben, an Ecken und Kanten ziehen
+- **Upload** von PDF, PNG, JPG und HEIC (iPhone-Fotos) – per Datei, Drag & Drop oder
+  **aus der Zwischenablage einfügen**. Bei mehrseitigen PDFs wird die Seite über Miniaturen gewählt;
+  Zuschnitt und Drehung bleiben je Seite erhalten.
+- **Zuschneide-Rahmen** in der Vorschau: mit dem Finger verschieben, an den Ecken ziehen
   oder außerhalb einen neuen Rahmen aufziehen.
+- **Labelformat oder Frei**: Im Modus „Labelformat 104×210“ hat der Rahmen fest das Druckformat –
+  genau was im Rahmen liegt, wird gedruckt. Im Modus „Frei“ wird mit weißem Rand eingepasst.
+- **Live-Druckvorschau** während des Zuschneidens (iPhone: kleines Bild in der Ecke, antippen zum Vergrößern).
 - **Drehen** in 90-Grad-Schritten (der Rahmen dreht mit).
 - **„Automatisch zuschneiden“** entfernt den weißen Rand – nur auf Knopfdruck, nie automatisch.
 - **Ergebnis-Vorschau**: Das Label wird auf genau **104 × 210 mm (Hochformat)** eingepasst,
@@ -87,11 +92,12 @@ Die App startet dann im Vollbild ohne Browserleiste.
 
 ## Ablauf
 
-1. **Label auswählen** antippen – PDF aus „Dateien“, Foto oder Screenshot wählen.
-2. Bei mehrseitigen PDFs die Seite wählen.
+1. **Datei auswählen** oder **Aus Zwischenablage einfügen** antippen (PDF/Bild vorher kopieren).
+   Über `http://<HA-IP>:8099` erlaubt iOS keinen direkten Zugriff auf die Zwischenablage – dann
+   erscheint ein Feld: gedrückt halten → **Einfügen**.
+2. Bei mehrseitigen PDFs die Seite oben über die Miniaturen wählen.
 3. Bei Bedarf drehen und den Rahmen anpassen oder **Automatisch zuschneiden** antippen.
-4. Rechts bzw. unten zeigt **Ergebnis**, wie das Label auf 104 × 210 mm aussieht.
-   Liegt der Ausschnitt quer, erscheint ein Hinweis zum Drehen.
+4. Die **Druckvorschau** zeigt live, wie das Label auf 104 × 210 mm aussieht.
 5. **Drucken** – grüne Meldung bei Erfolg, rote Meldung mit Fehlertext bei Problemen.
    Mit **Nochmal drucken** wird dasselbe Label erneut gedruckt.
 
