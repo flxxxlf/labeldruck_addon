@@ -389,6 +389,17 @@ def extract_upload() -> tuple[bytes | None, str, str | None, list[str]]:
     for data, name in candidates:
         if _is_label_data(data):
             return data, name, None, seen
+    # iOS wandelt geteilte Dateien manchmal in HTML („Rich Text“) um:
+    # eingebettete Daten oder Links daraus verwenden
+    for data, _ in candidates:
+        if b"<html" not in data[:512].lower():
+            continue
+        for m in re.finditer(rb"data:[\w/+.-]+;base64,([A-Za-z0-9+/=\s]+)", data):
+            dec = _from_base64(m.group(1))
+            if dec:
+                return dec, "Label", None, seen
+        for m in re.finditer(rb"(?:href|src)\s*=\s*[\"'](https?://[^\"'<>\s]+)", data):
+            return None, "Label", m.group(1).decode("utf-8", "ignore"), seen
     for data, name in candidates:
         dec = _from_base64(data)
         if dec:
@@ -445,7 +456,10 @@ def upload():
             "Keine Datei empfangen. Den Kurzbefehl über „Teilen → Labeldruck“ starten "
             "und im Feld „file“ die Kurzbefehleingabe eintragen.")
     hint = ""
-    if any(x.startswith("Textfeld") for x in seen) and not any(x.startswith("Datei") for x in seen):
+    if any(".html" in x or "„<html" in x for x in seen):
+        hint = (" iOS hat das PDF in Text umgewandelt: Im Kurzbefehl bei „… von Share-Sheet erhalten“ "
+                "nur „PDFs“, „Bilder“ und „Dateien“ auswählen (alles andere abwählen).")
+    elif any(x.startswith("Textfeld") for x in seen) and not any(x.startswith("Datei") for x in seen):
         hint = " Im Kurzbefehl muss das Formularfeld vom Typ „Datei“ sein, nicht „Text“."
     return upload_error("Kein PDF oder Bild erkannt. Empfangen: " + "; ".join(seen) + "." + hint)
 

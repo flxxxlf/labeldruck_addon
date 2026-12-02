@@ -122,7 +122,8 @@ unter „PDF aus Mail oder Dateien mit einem Tipp senden“:
 
 1. App **Kurzbefehle** → **+** → Name **Labeldruck**.
 2. **ⓘ** → **Im Share-Sheet anzeigen**. In der ersten Aktion („… von Share-Sheet erhalten“) nur
-   **Bilder**, **PDFs** und **Dateien** auswählen; bei „Wenn es keine Eingabe gibt“
+   **Bilder**, **PDFs** und **Dateien** auswählen und alles andere abwählen (sonst wandelt iOS das
+   PDF z. B. in „Rich Text“/HTML um); bei „Wenn es keine Eingabe gibt“
    **Nach Dateien fragen** wählen.
 3. Aktion **Inhalte von URL abrufen**: URL `http://<HA-IP>:8099/api/upload`. Dann auf den Pfeil
    **›** tippen und einstellen: Methode **POST**, Hauptteil anfordern **Formular**, neues Feld

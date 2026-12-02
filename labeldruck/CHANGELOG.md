@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3
+
+- Kurzbefehl: Hat iOS das geteilte PDF in HTML („Rich Text“) umgewandelt, werden eingebettete
+  Dateien oder Links daraus genutzt; sonst erklärt die Meldung die nötige Einstellung im Kurzbefehl.
+
 ## 1.4.2
 
 - Upload per Kurzbefehl versteht jetzt alle üblichen Varianten: Formularfeld „Datei“, Datei als
