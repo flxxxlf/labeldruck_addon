@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- Upload per Kurzbefehl versteht jetzt alle üblichen Varianten: Formularfeld „Datei“, Datei als
+  Anfrageinhalt, Base64 (Textfeld, JSON oder Rohtext) und Links. PDFs werden am Inhalt erkannt.
+- Klare Fehlermeldung, was tatsächlich angekommen ist (z. B. „Textfeld file … – muss Typ Datei sein“).
+
 ## 1.4.1
 
 - Teilen-Kurzbefehl robuster: Upload-Antwort enthält immer einen gültigen `open_url`, bei Fehlern

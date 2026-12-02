@@ -4,7 +4,10 @@ from __future__ import annotations
 import logging
 import os
 import re
+import base64
+import binascii
 import hashlib
+import io
 import json
 import shlex
 import shutil
@@ -307,28 +310,144 @@ def finish_upload(job_id: str, d: Path, raw: Path, name: str):
                    open_url=app_url(job=job_id))
 
 
+def _is_label_data(data: bytes) -> bool:
+    """PDF oder lesbares Bild?"""
+    if b"%PDF" in data[:1024]:
+        return True
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            im.verify()
+        return True
+    except Exception:
+        return False
+
+
+_B64_RE = re.compile(rb"^[A-Za-z0-9+/=_\-\s]+$")
+
+
+def _from_base64(text: bytes) -> bytes | None:
+    """Kurzbefehle kodieren Dateien in JSON/Text als Base64 – hier zurückwandeln."""
+    t = text.strip()
+    if t[:5].lower() == b"data:" and b"," in t:
+        t = t.split(b",", 1)[1]
+    t = t.strip(b'"')
+    if len(t) < 64 or not _B64_RE.match(t):
+        return None
+    try:
+        data = base64.b64decode(re.sub(rb"\s+", b"", t) + b"==", altchars=b"-_" if b"-" in t or b"_" in t else None)
+    except (binascii.Error, ValueError):
+        return None
+    return data if _is_label_data(data) else None
+
+
+def _json_strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _json_strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _json_strings(v)
+
+
+def _describe(data: bytes) -> str:
+    size = f"{len(data) / 1024:.0f} KB" if len(data) >= 1024 else f"{len(data)} Bytes"
+    head = data[:24].decode("latin-1").replace("\n", " ").replace("\r", " ")
+    return f"{size}, beginnt mit „{head}…“"
+
+
+def extract_upload() -> tuple[bytes | None, str, str | None, list[str]]:
+    """Sucht in der Anfrage nach PDF/Bild – egal ob als Datei, Rohdaten, Base64 oder Link.
+
+    Rückgabe: (Daten, Name, Link, Beschreibung dessen, was angekommen ist)."""
+    seen: list[str] = []
+    candidates: list[tuple[bytes, str]] = []
+    texts: list[str] = []
+
+    if request.mimetype in ("multipart/form-data", "application/x-www-form-urlencoded"):
+        for key, f in request.files.items(multi=True):
+            data = f.read()
+            seen.append(f"Datei „{key}“ ({f.filename or 'ohne Name'}, {_describe(data)})")
+            candidates.append((data, f.filename or "Label"))
+        for key, value in request.form.items(multi=True):
+            seen.append(f"Textfeld „{key}“ ({len(value)} Zeichen)")
+            texts.append(value)
+    else:
+        body = request.get_data()
+        if body:
+            seen.append(f"Anfrageinhalt {request.mimetype or 'ohne Typ'} ({_describe(body)})")
+            candidates.append((body, "Label"))
+            if request.mimetype == "application/json" or body[:1] in (b"{", b"["):
+                try:
+                    texts.extend(_json_strings(json.loads(body)))
+                except ValueError:
+                    pass
+            else:
+                texts.append(body.decode("utf-8", "ignore"))
+
+    for data, name in candidates:
+        if _is_label_data(data):
+            return data, name, None, seen
+    for data, name in candidates:
+        dec = _from_base64(data)
+        if dec:
+            return dec, name, None, seen
+    for t in texts:
+        dec = _from_base64(t.encode("utf-8", "ignore"))
+        if dec:
+            return dec, "Label", None, seen
+    for t in texts:
+        m = re.match(r"^\s*(https?://\S+)\s*$", t)
+        if m:
+            return None, "Label", m.group(1), seen
+    return None, "Label", None, seen
+
+
+def download_url(url: str, raw: Path) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": "Labeldruck/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp, open(raw, "wb") as out:
+            total = 0
+            while chunk := resp.read(65536):
+                total += len(chunk)
+                if total > MAX_UPLOAD:
+                    raise ValueError("Die Datei hinter dem Link ist zu groß.")
+                out.write(chunk)
+    except ValueError:
+        raise
+    except Exception as exc:
+        log.warning("Download fehlgeschlagen: %s (%s)", url, exc)
+        raise ValueError("Der Link konnte nicht geladen werden.") from exc
+
+
 @app.route("/api/upload", methods=["GET", "POST"])
 def upload():
     if request.method == "GET":
         return upload_error("Kurzbefehl: Bei „Inhalte von URL abrufen“ muss die Methode POST sein.")
-    # Erste Datei nehmen, egal unter welchem Feldnamen (z. B. aus einem Kurzbefehl)
-    f = request.files.get("file") or next(iter(request.files.values()), None)
+    data, name, url, seen = extract_upload()
+    log.info("Upload empfangen (%s): %s", request.content_type, "; ".join(seen) or "nichts")
     job_id, d = new_job()
     raw = d / "upload"
-    if f is not None:
-        f.save(raw)
-        name = f.filename or "Label"
-    else:
-        # Auch möglich: Datei direkt als Anfrageinhalt (Kurzbefehl: Hauptteil „Datei“)
-        body = request.get_data(cache=False)
-        raw.write_bytes(body)
-        name = "Label"
-    if raw.stat().st_size == 0:
-        shutil.rmtree(d, ignore_errors=True)
+    if data is not None:
+        raw.write_bytes(data)
+        return finish_upload(job_id, d, raw, name)
+    if url:
+        try:
+            download_url(url, raw)
+        except ValueError as exc:
+            shutil.rmtree(d, ignore_errors=True)
+            return upload_error(str(exc))
+        return finish_upload(job_id, d, raw, Path(urllib.parse.urlparse(url).path).name or "Label")
+    shutil.rmtree(d, ignore_errors=True)
+    if not seen:
         return upload_error(
             "Keine Datei empfangen. Den Kurzbefehl über „Teilen → Labeldruck“ starten "
             "und im Feld „file“ die Kurzbefehleingabe eintragen.")
-    return finish_upload(job_id, d, raw, name)
+    hint = ""
+    if any(x.startswith("Textfeld") for x in seen) and not any(x.startswith("Datei") for x in seen):
+        hint = " Im Kurzbefehl muss das Formularfeld vom Typ „Datei“ sein, nicht „Text“."
+    return upload_error("Kein PDF oder Bild erkannt. Empfangen: " + "; ".join(seen) + "." + hint)
 
 
 @app.post("/api/upload_url")
@@ -341,21 +460,10 @@ def upload_url():
     job_id, d = new_job()
     raw = d / "upload"
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Labeldruck/1.0"})
-        with urllib.request.urlopen(req, timeout=20) as resp, open(raw, "wb") as out:
-            total = 0
-            while chunk := resp.read(65536):
-                total += len(chunk)
-                if total > MAX_UPLOAD:
-                    raise ValueError("Die Datei hinter dem Link ist zu groß.")
-                out.write(chunk)
+        download_url(url, raw)
     except ValueError as exc:
         shutil.rmtree(d, ignore_errors=True)
         return jsonify(ok=False, error=str(exc)), 400
-    except Exception as exc:
-        shutil.rmtree(d, ignore_errors=True)
-        log.warning("Download fehlgeschlagen: %s (%s)", url, exc)
-        return jsonify(ok=False, error="Der Link konnte nicht geladen werden."), 400
     name = Path(urllib.parse.urlparse(url).path).name or "Label"
     return finish_upload(job_id, d, raw, name)
 
