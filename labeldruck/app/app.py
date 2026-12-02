@@ -130,10 +130,13 @@ def parse_params(data: dict):
         abort(400, "Ungültige Parameter.")
     if rotation not in (0, 90, 180, 270):
         abort(400, "Ungültige Drehung.")
-    x, y = min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)
-    w, h = min(max(w, 0.0), 1.0 - x), min(max(h, 0.0), 1.0 - y)
+    # Der Rahmen darf über die Seite hinausragen (dort wird weiß gedruckt)
+    if not all(map(lambda v: v == v and abs(v) < 10, (x, y, w, h))):
+        abort(400, "Ungültiger Zuschnitt.")
     if w < 0.01 or h < 0.01:
         abort(400, "Zuschnitt ist zu klein.")
+    if x + w <= 0 or y + h <= 0 or x >= 1 or y >= 1:
+        abort(400, "Der Rahmen liegt komplett außerhalb der Seite.")
     return page, rotation, (x, y, w, h)
 
 
@@ -147,15 +150,27 @@ def build_label(d: Path, page: int, rotation: int, crop) -> Image.Image:
     img = rotate(flatten(source_image(d, page)), rotation)
     W, H = img.size
     x, y, w, h = crop
-    box = (round(x * W), round(y * H), round((x + w) * W), round((y + h) * H))
-    img = img.crop(box)
+    # Zuschnitt in Pixeln (darf über die Seite hinausragen)
+    cx0, cy0, cw, ch = x * W, y * H, w * W, h * H
 
     # Seitenverhältnis erhalten, auf 104 x 210 mm einpassen, zentrieren
-    scale = min(LABEL_W_PX / img.width, LABEL_H_PX / img.height)
-    nw, nh = max(1, round(img.width * scale)), max(1, round(img.height * scale))
-    img = img.convert("L").resize((nw, nh), Image.Resampling.LANCZOS)
+    scale = min(LABEL_W_PX / cw, LABEL_H_PX / ch)
+    off_x = (LABEL_W_PX - cw * scale) / 2
+    off_y = (LABEL_H_PX - ch * scale) / 2
     canvas = Image.new("L", (LABEL_W_PX, LABEL_H_PX), 255)
-    canvas.paste(img, ((LABEL_W_PX - nw) // 2, (LABEL_H_PX - nh) // 2))
+
+    # Nur der Teil des Rahmens, der auf der Seite liegt, enthält Bildinhalt – Rest bleibt weiß
+    ix0, iy0 = max(0, round(cx0)), max(0, round(cy0))
+    ix1, iy1 = min(W, round(cx0 + cw)), min(H, round(cy0 + ch))
+    if ix1 > ix0 and iy1 > iy0:
+        part = img.crop((ix0, iy0, ix1, iy1)).convert("L")
+        dx0 = round(off_x + (ix0 - cx0) * scale)
+        dy0 = round(off_y + (iy0 - cy0) * scale)
+        dx1 = round(off_x + (ix1 - cx0) * scale)
+        dy1 = round(off_y + (iy1 - cy0) * scale)
+        nw, nh = max(1, dx1 - dx0), max(1, dy1 - dy0)
+        part = part.resize((nw, nh), Image.Resampling.LANCZOS)
+        canvas.paste(part, (dx0, dy0))
     return canvas
 
 

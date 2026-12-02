@@ -14,6 +14,8 @@ Zebra-Labeldrucker drucken – optimiert für iPhone und iPad.
   oder außerhalb einen neuen Rahmen aufziehen.
 - **Labelformat oder Frei**: Im Modus „Labelformat 104×210“ hat der Rahmen fest das Druckformat –
   genau was im Rahmen liegt, wird gedruckt. Im Modus „Frei“ wird mit weißem Rand eingepasst.
+- **Über den Rand hinaus**: Der Rahmen darf über die Seite hinausragen. Der Bereich außerhalb
+  (weiß gestreift) wird weiß gedruckt – nichts wird abgeschnitten.
 - **Live-Druckvorschau** während des Zuschneidens (iPhone: kleines Bild in der Ecke, antippen zum Vergrößern).
 - **Drehen** in 90-Grad-Schritten (der Rahmen dreht mit).
 - **„Automatisch zuschneiden“** entfernt den weißen Rand – nur auf Knopfdruck, nie automatisch.

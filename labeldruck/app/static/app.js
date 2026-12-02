@@ -273,30 +273,36 @@
     return r ? LABEL_RATIO * (r.height / r.width) : LABEL_RATIO;
   }
 
-  function largestRatioBox() {
+  // Wie weit der Rahmen über die Seite hinausragen darf (Anteil je Seite).
+  // So groß, dass ein Rahmen im Labelformat die ganze Seite umschließen kann.
+  function margins() {
     const k = kRatio();
-    let h = 1, w = k;
-    if (w > 1) { w = 1; h = 1 / k; }
+    const h = Math.max(1, 1 / k), w = k * h;
+    return { mx: Math.max((w - 1) / 2, 0) + 0.08, my: Math.max((h - 1) / 2, 0) + 0.08 };
+  }
+  function bounds() {
+    const { mx, my } = margins();
+    return { x0: -mx, y0: -my, x1: 1 + mx, y1: 1 + my };
+  }
+
+  // Rahmen im Labelformat, der die ganze Seite enthält (Rest wird weiß)
+  function coverRatioBox() {
+    const k = kRatio();
+    const h = Math.max(1, 1 / k), w = k * h;
     return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
   }
 
-  function defaultCrop() { return state.lock ? largestRatioBox() : FULL(); }
+  function defaultCrop() { return state.lock ? coverRatioBox() : FULL(); }
 
-  // Rahmen auf Labelformat bringen, Mittelpunkt und Höhe möglichst behalten
+  // Rahmen auf Labelformat bringen, sodass der alte Rahmen hineinpasst (Mitte bleibt)
   function toRatio(c) {
-    const k = kRatio();
+    const k = kRatio(), b = bounds();
     const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
-    let h = Math.max(c.h, c.w / k), w = k * h;   // so, dass der alte Rahmen hineinpasst
-    if (w > 1) { w = 1; h = w / k; }
-    if (h > 1) { h = 1; w = k; }
-    return { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - h / 2, 0, 1 - h), w, h };
-  }
-
-  // Passt ein Labelformat-Rahmen um diesen Inhalt komplett ins Bild?
-  function ratioFits(c) {
-    const k = kRatio();
-    const h = Math.max(c.h, c.w / k);
-    return h <= 1 + 1e-6 && k * h <= 1 + 1e-6;
+    let h = Math.max(c.h, c.w / k), w = k * h;
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    if (w > bw) { w = bw; h = w / k; }
+    if (h > bh) { h = bh; w = k * h; }
+    return { x: clamp(cx - w / 2, b.x0, b.x1 - w), y: clamp(cy - h / 2, b.y0, b.y1 - h), w, h };
   }
 
   function setLock(on) {
@@ -350,7 +356,7 @@
   el.rotRight.addEventListener("click", () => rotate(1));
 
   // ---------- Anzeige ----------
-  let disp = { w: 0, h: 0 };
+  let disp = { w: 0, h: 0, ox: 0, oy: 0 };
 
   function layout() {
     const src = state.rotated;
@@ -360,8 +366,15 @@
     const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const wide = window.matchMedia("(min-width: 900px)").matches;
     const availH = Math.max(260, window.innerHeight * (wide ? 0.58 : 0.52));
-    const s = Math.min(availW / src.width, availH / src.height);
+    const { mx, my } = margins();
+    const s = Math.min(availW / (src.width * (1 + 2 * mx)), availH / (src.height * (1 + 2 * my)));
     disp = { w: Math.round(src.width * s), h: Math.round(src.height * s) };
+    disp.ox = Math.round(src.width * s * mx);
+    disp.oy = Math.round(src.height * s * my);
+    el.stage.style.width = disp.w + 2 * disp.ox + "px";
+    el.stage.style.height = disp.h + 2 * disp.oy + "px";
+    el.canvas.style.left = disp.ox + "px";
+    el.canvas.style.top = disp.oy + "px";
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const cv = el.canvas;
     cv.style.width = disp.w + "px";
@@ -378,8 +391,8 @@
     const c = state.crop;
     if (!c) return;
     Object.assign(el.crop.style, {
-      left: c.x * disp.w + "px",
-      top: c.y * disp.h + "px",
+      left: disp.ox + c.x * disp.w + "px",
+      top: disp.oy + c.y * disp.h + "px",
       width: c.w * disp.w + "px",
       height: c.h * disp.h + "px",
     });
@@ -409,9 +422,14 @@
     const sx = c.x * src.width, sy = c.y * src.height, sw = c.w * src.width, sh = c.h * src.height;
     if (sw < 1 || sh < 1) return;
     const s = Math.min(W / sw, H / sh);
-    const dw = sw * s, dh = sh * s;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(src, sx, sy, sw, sh, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    const ox = (W - sw * s) / 2, oy = (H - sh * s) / 2;
+    const ix0 = Math.max(sx, 0), iy0 = Math.max(sy, 0);
+    const ix1 = Math.min(sx + sw, src.width), iy1 = Math.min(sy + sh, src.height);
+    if (ix1 > ix0 && iy1 > iy0) {
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(src, ix0, iy0, ix1 - ix0, iy1 - iy0,
+        ox + (ix0 - sx) * s, oy + (iy0 - sy) * s, (ix1 - ix0) * s, (iy1 - iy0) * s);
+    }
     if (cv === el.result) el.orientHint.hidden = !(sw > sh * 1.15);
   }
 
@@ -438,7 +456,8 @@
     const o = { ...state.crop };
     drag = { id: e.pointerId, mode, start: p, orig: o };
     if (mode === "new") {
-      drag.anchor = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+      const b = bounds();
+      drag.anchor = { x: clamp(p.x, b.x0, b.x1), y: clamp(p.y, b.y0, b.y1) };
     } else if (mode.length === 2) {
       // Ecke: gegenüberliegende Ecke bleibt fest
       drag.anchor = { x: mode.includes("w") ? o.x + o.w : o.x, y: mode.includes("n") ? o.y + o.h : o.y };
@@ -447,11 +466,11 @@
   }
 
   // Rahmen im Labelformat von einem festen Ankerpunkt aus aufziehen
-  function ratioFromAnchor(a, p, dirX, dirY) {
+  function ratioFromAnchor(a, p, dirX, dirY, b) {
     const k = kRatio();
     const wc = Math.abs(p.x - a.x), hc = Math.abs(p.y - a.y);
-    const maxW = dirX > 0 ? 1 - a.x : a.x;
-    const maxH = dirY > 0 ? 1 - a.y : a.y;
+    const maxW = dirX > 0 ? b.x1 - a.x : a.x - b.x0;
+    const maxH = dirY > 0 ? b.y1 - a.y : a.y - b.y0;
     let h = Math.max(hc, wc / k);
     h = Math.min(h, maxH, maxW / k);
     const w = k * h;
@@ -462,27 +481,28 @@
     if (!drag || e.pointerId !== drag.id) return;
     e.preventDefault();
     const p = pointFromEvent(e);
-    const q = { x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) };
+    const b = bounds();
+    const q = { x: clamp(p.x, b.x0, b.x1), y: clamp(p.y, b.y0, b.y1) };
     const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     const o = drag.orig, m = drag.mode;
 
     if (m === "move") {
-      state.crop = { x: clamp(o.x + dx, 0, 1 - o.w), y: clamp(o.y + dy, 0, 1 - o.h), w: o.w, h: o.h };
+      state.crop = { x: clamp(o.x + dx, b.x0, b.x1 - o.w), y: clamp(o.y + dy, b.y0, b.y1 - o.h), w: o.w, h: o.h };
     } else if (state.lock && (m === "new" || m.length === 2)) {
       const a = drag.anchor;
       const dirX = m === "new" ? (q.x >= a.x ? 1 : -1) : (m.includes("e") ? 1 : -1);
       const dirY = m === "new" ? (q.y >= a.y ? 1 : -1) : (m.includes("s") ? 1 : -1);
-      const box = ratioFromAnchor(a, q, dirX, dirY);
+      const box = ratioFromAnchor(a, q, dirX, dirY, b);
       if (m === "new" || box.h >= MIN_SIZE) state.crop = box;
     } else if (m === "new") {
       const a = drag.anchor;
       state.crop = { x: Math.min(a.x, q.x), y: Math.min(a.y, q.y), w: Math.abs(q.x - a.x), h: Math.abs(q.y - a.y) };
     } else {
       let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
-      if (m.includes("w")) x0 = clamp(o.x + dx, 0, x1 - MIN_SIZE);
-      if (m.includes("e")) x1 = clamp(o.x + o.w + dx, x0 + MIN_SIZE, 1);
-      if (m.includes("n")) y0 = clamp(o.y + dy, 0, y1 - MIN_SIZE);
-      if (m.includes("s")) y1 = clamp(o.y + o.h + dy, y0 + MIN_SIZE, 1);
+      if (m.includes("w")) x0 = clamp(o.x + dx, b.x0, x1 - MIN_SIZE);
+      if (m.includes("e")) x1 = clamp(o.x + o.w + dx, x0 + MIN_SIZE, b.x1);
+      if (m.includes("n")) y0 = clamp(o.y + dy, b.y0, y1 - MIN_SIZE);
+      if (m.includes("s")) y1 = clamp(o.y + o.h + dy, y0 + MIN_SIZE, b.y1);
       state.crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
     }
     renderCrop();
@@ -522,18 +542,10 @@
     try {
       const data = await api("api/autocrop", { id: state.id, page: state.page, rotation: state.rotation });
       hideToast();
-      if (state.lock) {
-        if (ratioFits(data.crop)) {
-          state.crop = toRatio(data.crop);
-        } else {
-          // Inhalt passt nicht ins Hochformat -> frei zuschneiden, Hinweis zum Drehen
-          setLock(false);
-          state.crop = data.crop;
-          toast("err", "Passt nicht ins Labelformat",
-            "Der Inhalt liegt quer. Auf „Frei“ umgestellt – zum Vergrößern einmal drehen.", { autohide: 7000 });
-        }
-      } else {
-        state.crop = data.crop;
+      state.crop = state.lock ? toRatio(data.crop) : data.crop;
+      const r = state.rotated;
+      if (r && data.crop.w * r.width > data.crop.h * r.height * 1.15) {
+        toast("err", "Tipp: Label liegt quer", "Einmal drehen, dann wird es größer gedruckt.", { autohide: 6000 });
       }
       renderCrop();
       saveCurrentPage();
