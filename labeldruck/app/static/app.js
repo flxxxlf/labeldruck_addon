@@ -157,7 +157,13 @@
 
   // Geteilt per iOS-Kurzbefehl: Seite wird mit ?job=<id> geöffnet
   (async () => {
-    const job = new URLSearchParams(location.search).get("job");
+    const q = new URLSearchParams(location.search);
+    const job = q.get("job"), shareError = q.get("error");
+    if (shareError) {
+      history.replaceState(null, "", location.pathname);
+      toast("err", "Teilen hat nicht geklappt", shareError);
+      return;
+    }
     if (!job) return;
     history.replaceState(null, "", location.pathname);
     busy(true, "Wird geladen …");

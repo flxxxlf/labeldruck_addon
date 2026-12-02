@@ -122,13 +122,18 @@ Dateien ist deshalb ein Kurzbefehl im Teilen-Menü – die Anleitung steht auch 
 unter „PDF aus Mail oder Dateien mit einem Tipp senden“:
 
 1. App **Kurzbefehle** → **+** → Name **Labeldruck**.
-2. **ⓘ** → **Im Share-Sheet anzeigen**, „Empfängt“: **PDFs**, **Bilder**, **Dateien**.
-3. Aktion **Inhalte von URL abrufen**: URL `http://<HA-IP>:8099/api/upload`, Methode **POST**,
-   Hauptteil **Formular**, Feld **Datei** mit Schlüssel `file` und Wert **Kurzbefehleingabe**.
+2. **ⓘ** → **Im Share-Sheet anzeigen**. In der ersten Aktion („… von Share-Sheet erhalten“) nur
+   **Bilder**, **PDFs** und **Dateien** auswählen; bei „Wenn es keine Eingabe gibt“
+   **Nach Dateien fragen** wählen.
+3. Aktion **Inhalte von URL abrufen**: URL `http://<HA-IP>:8099/api/upload`. Dann auf den Pfeil
+   **›** tippen und einstellen: Methode **POST**, Hauptteil anfordern **Formular**, neues Feld
+   **Datei** mit Schlüssel `file` und Wert **Kurzbefehleingabe**.
 4. Aktion **Wörterbuchwert abrufen**: Wert für `open_url` in **Inhalte der URL**.
 5. Aktion **URLs öffnen** mit dem Wörterbuchwert.
 
 Danach in Mail/Dateien: **Teilen → Labeldruck** – das Label öffnet sich direkt zum Zuschneiden.
+Geht etwas schief (z. B. Methode nicht POST oder keine Datei übergeben), öffnet sich die App mit
+einer Fehlermeldung, die sagt, was im Kurzbefehl zu ändern ist.
 
 ## Ablauf
 

@@ -60,11 +60,12 @@
           <p>Einmal einrichten, danach in jeder App: <strong>Teilen → Labeldruck</strong>. Das Label öffnet sich direkt hier.</p>
           <ol>
             <li>App <strong>Kurzbefehle</strong> öffnen → <strong>+</strong> → Name <strong>Labeldruck</strong>.</li>
-            <li>Unten auf <strong>ⓘ</strong> → <strong>Im Share-Sheet anzeigen</strong> einschalten. Bei „Empfängt“ <strong>PDFs</strong>, <strong>Bilder</strong> und <strong>Dateien</strong> auswählen.</li>
+            <li>Unten auf <strong>ⓘ</strong> → <strong>Im Share-Sheet anzeigen</strong> einschalten. In der ersten Aktion bei „… von Share-Sheet erhalten“ nur <strong>Bilder</strong>, <strong>PDFs</strong> und <strong>Dateien</strong> auswählen. Bei „Wenn es keine Eingabe gibt“ <strong>Nach Dateien fragen</strong> wählen (dann klappt auch der Start mit ▶).</li>
             <li>Aktion <strong>Inhalte von URL abrufen</strong> hinzufügen:
               <ul>
                 <li>URL: <code id="shareUrl">http://&lt;HA-IP&gt;:8099/api/upload</code> <button id="copyShareUrl" class="mini" type="button">Kopieren</button></li>
-                <li>Methode: <strong>POST</strong>, Hauptteil: <strong>Formular</strong></li>
+                <li>Auf den Pfeil <strong>›</strong> neben „abrufen“ tippen, um die Optionen aufzuklappen</li>
+                <li>Methode: <strong>POST</strong>, Hauptteil anfordern: <strong>Formular</strong></li>
                 <li>Neues Feld → <strong>Datei</strong>, Schlüssel <code>file</code>, Wert <strong>Kurzbefehleingabe</strong></li>
               </ul>
             </li>

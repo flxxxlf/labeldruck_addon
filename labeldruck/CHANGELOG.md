@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1
+
+- Teilen-Kurzbefehl robuster: Upload-Antwort enthält immer einen gültigen `open_url`, bei Fehlern
+  (z. B. Methode GET, keine Datei) öffnet sich die App mit einer verständlichen Meldung.
+- Datei kann auch direkt als Anfrageinhalt gesendet werden.
+- Anleitung ergänzt (Optionen aufklappen, Eingabetypen, „Nach Dateien fragen“).
+
 ## 1.4.0
 
 - **Schnellerer Druck (Direktdruck):** Das Add-on rechnet das Label selbst auf 832 × 1680 Punkte

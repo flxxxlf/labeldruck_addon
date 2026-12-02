@@ -279,32 +279,56 @@ def new_job() -> tuple[str, Path]:
     return job_id, d
 
 
+def app_url(**params) -> str:
+    """Absolute Adresse der App (für den iOS-Kurzbefehl), optional mit Parametern."""
+    query = urllib.parse.urlencode(params)
+    return f"{request.host_url}{'?' + query if query else ''}"
+
+
+def upload_error(msg: str):
+    """Fehler beim Upload. Für den Kurzbefehl immer mit gültigem open_url (zeigt den Fehler in der App)
+    und Status 200, damit „Inhalte von URL abrufen“ die Antwort sicher weitergibt."""
+    log.warning("Upload abgelehnt: %s", msg)
+    return jsonify(ok=False, error=msg, open_url=app_url(error=msg))
+
+
 def finish_upload(job_id: str, d: Path, raw: Path, name: str):
     try:
         pages, kind = process_upload(d, raw)
     except ValueError as exc:
         shutil.rmtree(d, ignore_errors=True)
+        if request.path == "/api/upload":
+            return upload_error(str(exc))
         return jsonify(ok=False, error=str(exc)), 400
     (d / "name.txt").write_text(name, encoding="utf-8")
     log.info("Upload %s: %s (%s, %d Seite(n))", job_id, name, kind, pages)
     # open_url: für den iOS-Kurzbefehl „Teilen → Labeldruck“
     return jsonify(ok=True, id=job_id, pages=pages, kind=kind, name=name,
-                   open_url=f"{request.host_url}?job={job_id}")
+                   open_url=app_url(job=job_id))
 
 
-@app.post("/api/upload")
+@app.route("/api/upload", methods=["GET", "POST"])
 def upload():
+    if request.method == "GET":
+        return upload_error("Kurzbefehl: Bei „Inhalte von URL abrufen“ muss die Methode POST sein.")
     # Erste Datei nehmen, egal unter welchem Feldnamen (z. B. aus einem Kurzbefehl)
     f = request.files.get("file") or next(iter(request.files.values()), None)
-    if f is None:
-        abort(400, "Keine Datei empfangen.")
     job_id, d = new_job()
     raw = d / "upload"
-    f.save(raw)
+    if f is not None:
+        f.save(raw)
+        name = f.filename or "Label"
+    else:
+        # Auch möglich: Datei direkt als Anfrageinhalt (Kurzbefehl: Hauptteil „Datei“)
+        body = request.get_data(cache=False)
+        raw.write_bytes(body)
+        name = "Label"
     if raw.stat().st_size == 0:
         shutil.rmtree(d, ignore_errors=True)
-        abort(400, "Die Datei ist leer.")
-    return finish_upload(job_id, d, raw, f.filename or "Label")
+        return upload_error(
+            "Keine Datei empfangen. Den Kurzbefehl über „Teilen → Labeldruck“ starten "
+            "und im Feld „file“ die Kurzbefehleingabe eintragen.")
+    return finish_upload(job_id, d, raw, name)
 
 
 @app.post("/api/upload_url")
@@ -481,6 +505,8 @@ def handle_error(err):
     msg = getattr(err, "description", None) or "Unbekannter Fehler"
     if code == 413:
         msg = f"Datei ist zu groß (max. {MAX_UPLOAD // (1024 * 1024)} MB)."
+    if request.path == "/api/upload":
+        return upload_error(msg)
     if request.path.startswith("/api/"):
         return jsonify(ok=False, error=msg), code
     return msg, code
