@@ -108,22 +108,23 @@
   });
 
   // ---------- Upload ----------
-  async function upload(file) {
-    if (!file) return;
+  function openJob(data) {
+    Object.assign(state, { id: data.id, pages: data.pages, page: 1, rotation: 0, crop: FULL(), pageState: {}, lastPrint: null });
+    buildPageStrip();
+    el.uploadView.hidden = true;
+    el.editView.hidden = false;
+    el.actionBar.hidden = false;
+    resetPasteZone();
+    return loadPage(1);
+  }
+
+  async function sendToServer(path, body) {
     hideToast();
     busy(true, "Wird geladen …");
     try {
-      const fd = new FormData();
-      fd.append("file", file, file.name || "zwischenablage");
-      const data = await api("api/upload", fd);
-      Object.assign(state, { id: data.id, pages: data.pages, page: 1, rotation: 0, crop: FULL(), pageState: {}, lastPrint: null });
-      buildPageStrip();
-      el.uploadView.hidden = true;
-      el.editView.hidden = false;
-      el.actionBar.hidden = false;
-      resetPasteZone();
+      const data = await api(path, body);
       busy(false);
-      await loadPage(1);
+      await openJob(data);
     } catch (e) {
       busy(false);
       toast("err", "Datei konnte nicht geladen werden", e.message);
@@ -131,6 +132,14 @@
       el.fileInput.value = "";
     }
   }
+
+  function upload(file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file, file.name || "zwischenablage");
+    return sendToServer("api/upload", fd);
+  }
+  const uploadUrl = (url) => sendToServer("api/upload_url", { url });
 
   el.fileInput.addEventListener("change", () => upload(el.fileInput.files[0]));
   ["dragenter", "dragover"].forEach((t) => el.dropZone.addEventListener(t, (e) => {
@@ -141,10 +150,29 @@
   }));
   el.dropZone.addEventListener("drop", (e) => upload(e.dataTransfer.files[0]));
 
+  // Geteilt per iOS-Kurzbefehl: Seite wird mit ?job=<id> geöffnet
+  (async () => {
+    const job = new URLSearchParams(location.search).get("job");
+    if (!job) return;
+    history.replaceState(null, "", location.pathname);
+    busy(true, "Wird geladen …");
+    try {
+      const r = await fetch(`api/job/${encodeURIComponent(job)}`);
+      const data = await r.json();
+      if (!r.ok || !data.ok) throw new Error(data.error || "Label nicht gefunden.");
+      busy(false);
+      await openJob(data);
+    } catch (e) {
+      busy(false);
+      toast("err", "Geteiltes Label nicht gefunden", e.message);
+    }
+  })();
+
   // ---------- Zwischenablage ----------
-  const EXT = { "application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg", "image/heic": "heic", "image/heif": "heif", "image/gif": "gif", "image/webp": "webp", "image/tiff": "tif" };
-  const usable = (type) => type === "application/pdf" || type.startsWith("image/");
-  const asFile = (blob, type) => new File([blob], `zwischenablage.${EXT[type] || "bin"}`, { type });
+  const EXT = { "application/pdf": "pdf", "com.adobe.pdf": "pdf", "image/png": "png", "image/jpeg": "jpg", "image/heic": "heic", "image/heif": "heif", "image/gif": "gif", "image/webp": "webp", "image/tiff": "tif" };
+  const isText = (type) => !type || type.startsWith("text/");
+  const asFile = (blob, type) => new File([blob], `zwischenablage.${EXT[type] || "bin"}`, { type: blob.type || type });
+  const URL_RE = /^\s*(https?:\/\/\S+)\s*$/i;
 
   function resetPasteZone() {
     el.pasteZone.hidden = true;
@@ -158,51 +186,86 @@
     el.pasteZone.focus();
   }
 
+  // PDF zuerst, dann Bilder, dann sonstige Dateien (Server erkennt den Inhalt selbst)
+  const rank = (t) => (/pdf/i.test(t) ? 0 : t.startsWith("image/") ? 1 : isText(t) ? 9 : 2);
+
   el.pasteBtn.addEventListener("click", async () => {
-    // Moderne Variante (nur über HTTPS, z. B. Home-Assistant-App/Ingress)
-    if (navigator.clipboard && navigator.clipboard.read) {
+    // Direkter Zugriff – nur in sicherem Kontext (HTTPS). iOS fragt dabei kurz mit „Einfügen“ nach.
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.read) {
       try {
         const items = await navigator.clipboard.read();
+        const seen = [];
         for (const item of items) {
-          const type = item.types.find(usable);
-          if (type) return upload(asFile(await item.getType(type), type));
+          seen.push(...item.types);
+          const type = [...item.types].sort((a, b) => rank(a) - rank(b))[0];
+          if (type && !isText(type)) return upload(asFile(await item.getType(type), type));
         }
-        toast("err", "Nichts zum Einfügen", "In der Zwischenablage liegt kein Bild und kein PDF.", { autohide: 5000 });
+        for (const item of items) {
+          for (const t of ["text/uri-list", "text/plain"]) {
+            if (!item.types.includes(t)) continue;
+            const m = (await (await item.getType(t)).text()).match(URL_RE);
+            if (m) return uploadUrl(m[1]);
+          }
+        }
+        // Safari gibt PDFs über diesen Weg nicht heraus -> Einfüge-Feld als Ausweg
+        showPasteZone();
+        toast("err", "Kein Bild in der Zwischenablage gefunden",
+          seen.length ? `PDFs bitte über das Feld einfügen oder per „Teilen“ senden. (Typen: ${seen.join(", ")})` : "", { autohide: 8000 });
         return;
-      } catch (_) { /* Zugriff verweigert -> Einfüge-Feld anzeigen */ }
+      } catch (_) { /* abgelehnt -> Einfüge-Feld */ }
     }
-    // Fallback (http://<HA-IP>:8099): Einfüge-Feld, lange drücken → „Einfügen“
     showPasteZone();
   });
 
-  function fileFromClipboardEvent(e) {
-    const dt = e.clipboardData;
-    if (!dt) return null;
-    if (dt.files && dt.files.length) {
-      const f = [...dt.files].find((x) => usable(x.type) || !x.type);
-      if (f) return f;
-    }
+  function fileFromClipboardEvent(dt) {
+    const files = [...(dt.files || [])];
     for (const it of dt.items || []) {
-      if (it.kind === "file" && usable(it.type)) {
+      if (it.kind === "file") {
         const f = it.getAsFile();
-        if (f) return f.name ? f : asFile(f, it.type);
+        if (f) files.push(f.name ? f : asFile(f, it.type));
       }
     }
-    return null;
+    files.sort((a, b) => rank(a.type) - rank(b.type));
+    return files[0] || null;
   }
 
   document.addEventListener("paste", (e) => {
-    const f = fileFromClipboardEvent(e);
-    e.preventDefault();
-    if (f) {
-      upload(f);
-    } else {
-      el.pasteZone.textContent = "";
-      toast("err", "Nichts zum Einfügen", "Bitte ein Bild oder PDF kopieren (nicht nur Text).", { autohide: 5000 });
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const f = fileFromClipboardEvent(dt);
+    if (f) { e.preventDefault(); upload(f); return; }
+
+    const text = dt.getData("text/uri-list") || dt.getData("text/plain") || "";
+    const m = text.match(URL_RE);
+    if (m) { e.preventDefault(); uploadUrl(m[1]); return; }
+
+    // iOS fügt manche Inhalte (z. B. PDFs) nur als eingebettetes Element ein:
+    // Einfügen zulassen und danach aus dem Feld herausholen.
+    const types = [...(dt.types || [])].join(", ");
+    if (document.activeElement === el.pasteZone) {
+      setTimeout(async () => {
+        const node = el.pasteZone.querySelector("img[src], object[data], embed[src], attachment");
+        const src = node && (node.getAttribute("src") || node.getAttribute("data"));
+        el.pasteZone.textContent = "";
+        if (src && /^(blob:|data:)/.test(src)) {
+          try {
+            const blob = await (await fetch(src)).blob();
+            return upload(asFile(blob, blob.type));
+          } catch (_) { /* weiter unten melden */ }
+        }
+        toast("err", "Nichts zum Einfügen gefunden",
+          `Bitte ein Bild oder PDF kopieren.${types ? ` (Typen: ${types})` : ""}`, { autohide: 8000 });
+      }, 50);
+      return;
     }
+    e.preventDefault();
+    toast("err", "Nichts zum Einfügen gefunden",
+      `Bitte ein Bild oder PDF kopieren.${types ? ` (Typen: ${types})` : ""}`, { autohide: 8000 });
   });
-  // Getippten Text im Einfüge-Feld sofort verwerfen
-  el.pasteZone.addEventListener("input", () => { el.pasteZone.textContent = ""; });
+  // Getippten Text im Einfüge-Feld verwerfen
+  el.pasteZone.addEventListener("input", (e) => {
+    if (e.inputType === "insertText") el.pasteZone.textContent = "";
+  });
 
   // ---------- Seiten ----------
   function buildPageStrip() {
@@ -618,6 +681,18 @@
     el.actionBar.hidden = true;
     el.uploadView.hidden = false;
     window.scrollTo(0, 0);
+  });
+
+  // URL für den Kurzbefehl: immer der direkte Port 8099 (nicht über Ingress)
+  const shareUrl = (location.port === "8099" ? location.origin : `http://${location.hostname}:8099`) + "/api/upload";
+  $("shareUrl").textContent = shareUrl;
+  $("copyShareUrl").addEventListener("click", async (e) => {
+    try { await navigator.clipboard.writeText(shareUrl); e.target.textContent = "Kopiert ✓"; }
+    catch (_) {
+      const r = document.createRange(); r.selectNodeContents($("shareUrl"));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      document.execCommand("copy"); e.target.textContent = "Kopiert ✓";
+    }
   });
 
   setLock(true);

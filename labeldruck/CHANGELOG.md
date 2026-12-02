@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Einfügen robuster: Dateien werden am Inhalt erkannt (PDF auch ohne Dateityp), kopierte Links
+  zu PDFs/Bildern werden geladen.
+- Knopf „Aus Zwischenablage einfügen“ fügt in sicherem Kontext (HTTPS) direkt ein.
+- Neu: iOS-Kurzbefehl „Teilen → Labeldruck“ – PDFs aus Mail/Dateien mit einem Tipp öffnen
+  (Anleitung im Startbildschirm, Links mit `?job=`).
+
 ## 1.2.0
 
 - Der Zuschneide-Rahmen darf über den Seitenrand hinausgehen. Der Bereich außerhalb der Seite

@@ -54,6 +54,24 @@
         <p id="pasteHint" class="paste-hint" hidden>Feld oben <strong>gedrückt halten</strong> und <strong>„Einfügen“</strong> wählen.</p>
 
         <p class="foot">Oder Datei hierher ziehen · ⌘V zum Einfügen</p>
+
+        <details class="howto">
+          <summary>PDF aus Mail oder Dateien mit einem Tipp senden</summary>
+          <p>Einmal einrichten, danach in jeder App: <strong>Teilen → Labeldruck</strong>. Das Label öffnet sich direkt hier.</p>
+          <ol>
+            <li>App <strong>Kurzbefehle</strong> öffnen → <strong>+</strong> → Name <strong>Labeldruck</strong>.</li>
+            <li>Unten auf <strong>ⓘ</strong> → <strong>Im Share-Sheet anzeigen</strong> einschalten. Bei „Empfängt“ <strong>PDFs</strong>, <strong>Bilder</strong> und <strong>Dateien</strong> auswählen.</li>
+            <li>Aktion <strong>Inhalte von URL abrufen</strong> hinzufügen:
+              <ul>
+                <li>URL: <code id="shareUrl">http://&lt;HA-IP&gt;:8099/api/upload</code> <button id="copyShareUrl" class="mini" type="button">Kopieren</button></li>
+                <li>Methode: <strong>POST</strong>, Hauptteil: <strong>Formular</strong></li>
+                <li>Neues Feld → <strong>Datei</strong>, Schlüssel <code>file</code>, Wert <strong>Kurzbefehleingabe</strong></li>
+              </ul>
+            </li>
+            <li>Aktion <strong>Wörterbuchwert abrufen</strong>: Wert für <code>open_url</code> in <strong>Inhalte der URL</strong>.</li>
+            <li>Aktion <strong>URLs öffnen</strong> mit dem <strong>Wörterbuchwert</strong>.</li>
+          </ol>
+        </details>
       </div>
       <input id="fileInput" type="file" hidden
              accept="application/pdf,image/png,image/jpeg,image/heic,image/heif,.pdf,.png,.jpg,.jpeg,.heic,.heif">

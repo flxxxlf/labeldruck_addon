@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -211,50 +213,108 @@ def manifest():
     return resp
 
 
-@app.post("/api/upload")
-def upload():
+def process_upload(d: Path, raw: Path) -> tuple[int, str]:
+    """Erkennt PDF bzw. Bild am Inhalt (nicht an Endung/MIME-Typ) und bereitet es auf."""
+    with open(raw, "rb") as fh:
+        head = fh.read(1024)
+    if b"%PDF" in head:
+        raw.rename(d / "source.pdf")
+        try:
+            pages = int(pdfinfo_from_path(str(d / "source.pdf"))["Pages"])
+        except Exception as exc:
+            raise ValueError("PDF konnte nicht gelesen werden.") from exc
+        if pages < 1:
+            raise ValueError("Das PDF enthält keine Seiten.")
+        return pages, "pdf"
+    try:
+        img = Image.open(raw)
+        img = ImageOps.exif_transpose(img)
+        img = flatten(img)
+    except Exception as exc:
+        raise ValueError(
+            "Dateiformat wird nicht unterstützt. Erlaubt sind PDF, PNG, JPG und HEIC."
+        ) from exc
+    img.save(d / "source.png")
+    raw.unlink()
+    return 1, "image"
+
+
+def new_job() -> tuple[str, Path]:
     cleanup_old()
-    f = request.files.get("file")
-    if not f or not f.filename:
-        abort(400, "Keine Datei empfangen.")
     job_id = uuid.uuid4().hex
     d = WORK / job_id
     d.mkdir(parents=True)
-    raw = d / "upload"
-    f.save(raw)
+    return job_id, d
 
-    with open(raw, "rb") as fh:
-        head = fh.read(8)
 
+def finish_upload(job_id: str, d: Path, raw: Path, name: str):
     try:
-        if head.startswith(b"%PDF"):
-            raw.rename(d / "source.pdf")
-            try:
-                pages = int(pdfinfo_from_path(str(d / "source.pdf"))["Pages"])
-            except Exception as exc:
-                raise ValueError("PDF konnte nicht gelesen werden.") from exc
-            if pages < 1:
-                raise ValueError("Das PDF enthält keine Seiten.")
-            kind = "pdf"
-        else:
-            try:
-                img = Image.open(raw)
-                img = ImageOps.exif_transpose(img)
-                img = flatten(img)
-            except Exception as exc:
-                raise ValueError(
-                    "Dateiformat wird nicht unterstützt. Erlaubt sind PDF, PNG, JPG und HEIC."
-                ) from exc
-            img.save(d / "source.png")
-            raw.unlink()
-            pages = 1
-            kind = "image"
+        pages, kind = process_upload(d, raw)
     except ValueError as exc:
         shutil.rmtree(d, ignore_errors=True)
         return jsonify(ok=False, error=str(exc)), 400
+    (d / "name.txt").write_text(name, encoding="utf-8")
+    log.info("Upload %s: %s (%s, %d Seite(n))", job_id, name, kind, pages)
+    # open_url: für den iOS-Kurzbefehl „Teilen → Labeldruck“
+    return jsonify(ok=True, id=job_id, pages=pages, kind=kind, name=name,
+                   open_url=f"{request.host_url}?job={job_id}")
 
-    log.info("Upload %s: %s (%s, %d Seite(n))", job_id, f.filename, kind, pages)
-    return jsonify(ok=True, id=job_id, pages=pages, kind=kind, name=f.filename)
+
+@app.post("/api/upload")
+def upload():
+    # Erste Datei nehmen, egal unter welchem Feldnamen (z. B. aus einem Kurzbefehl)
+    f = request.files.get("file") or next(iter(request.files.values()), None)
+    if f is None:
+        abort(400, "Keine Datei empfangen.")
+    job_id, d = new_job()
+    raw = d / "upload"
+    f.save(raw)
+    if raw.stat().st_size == 0:
+        shutil.rmtree(d, ignore_errors=True)
+        abort(400, "Die Datei ist leer.")
+    return finish_upload(job_id, d, raw, f.filename or "Label")
+
+
+@app.post("/api/upload_url")
+def upload_url():
+    """Lädt ein PDF/Bild von einem kopierten Link (z. B. Versandlabel-Link aus einer Mail)."""
+    data = request.get_json(silent=True) or {}
+    url = str(data.get("url", "")).strip()
+    if not re.match(r"^https?://", url, re.I):
+        abort(400, "Kein gültiger Link (http/https).")
+    job_id, d = new_job()
+    raw = d / "upload"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Labeldruck/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp, open(raw, "wb") as out:
+            total = 0
+            while chunk := resp.read(65536):
+                total += len(chunk)
+                if total > MAX_UPLOAD:
+                    raise ValueError("Die Datei hinter dem Link ist zu groß.")
+                out.write(chunk)
+    except ValueError as exc:
+        shutil.rmtree(d, ignore_errors=True)
+        return jsonify(ok=False, error=str(exc)), 400
+    except Exception as exc:
+        shutil.rmtree(d, ignore_errors=True)
+        log.warning("Download fehlgeschlagen: %s (%s)", url, exc)
+        return jsonify(ok=False, error="Der Link konnte nicht geladen werden."), 400
+    name = Path(urllib.parse.urlparse(url).path).name or "Label"
+    return finish_upload(job_id, d, raw, name)
+
+
+@app.get("/api/job/<job_id>")
+def job_info(job_id: str):
+    """Infos zu einem bereits hochgeladenen Label (für Links mit ?job=…)."""
+    d = job_dir(job_id)
+    if (d / "source.pdf").exists():
+        pages, kind = int(pdfinfo_from_path(str(d / "source.pdf"))["Pages"]), "pdf"
+    else:
+        pages, kind = 1, "image"
+    name_file = d / "name.txt"
+    name = name_file.read_text(encoding="utf-8") if name_file.exists() else "Label"
+    return jsonify(ok=True, id=job_id, pages=pages, kind=kind, name=name)
 
 
 @app.get("/api/preview/<job_id>/<int:page>")

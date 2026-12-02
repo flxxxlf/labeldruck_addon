@@ -1,5 +1,5 @@
 name: Labeldruck
-version: "1.2.0"
+version: "1.3.0"
 slug: labeldruck
 description: Versandlabels (PDF/Bild) hochladen, zuschneiden, drehen und auf dem Zebra-Labeldrucker drucken
 url: https://github.com/flxxxlf/labeldruck_addon

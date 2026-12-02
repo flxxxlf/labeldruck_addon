@@ -93,6 +93,22 @@ erreichbar ist (grün) oder nicht (rot); Antippen prüft erneut.
 
 Die App startet dann im Vollbild ohne Browserleiste.
 
+## PDFs mit einem Tipp senden (iOS-Kurzbefehl)
+
+Safari lässt Webseiten nicht direkt auf die Zwischenablage zugreifen (über `http://` gar nicht,
+und PDFs gibt Safari auch über HTTPS nicht heraus). Der zuverlässigste Weg für PDFs aus Mail oder
+Dateien ist deshalb ein Kurzbefehl im Teilen-Menü – die Anleitung steht auch im Startbildschirm
+unter „PDF aus Mail oder Dateien mit einem Tipp senden“:
+
+1. App **Kurzbefehle** → **+** → Name **Labeldruck**.
+2. **ⓘ** → **Im Share-Sheet anzeigen**, „Empfängt“: **PDFs**, **Bilder**, **Dateien**.
+3. Aktion **Inhalte von URL abrufen**: URL `http://<HA-IP>:8099/api/upload`, Methode **POST**,
+   Hauptteil **Formular**, Feld **Datei** mit Schlüssel `file` und Wert **Kurzbefehleingabe**.
+4. Aktion **Wörterbuchwert abrufen**: Wert für `open_url` in **Inhalte der URL**.
+5. Aktion **URLs öffnen** mit dem Wörterbuchwert.
+
+Danach in Mail/Dateien: **Teilen → Labeldruck** – das Label öffnet sich direkt zum Zuschneiden.
+
 ## Ablauf
 
 1. **Datei auswählen** oder **Aus Zwischenablage einfügen** antippen (PDF/Bild vorher kopieren).
