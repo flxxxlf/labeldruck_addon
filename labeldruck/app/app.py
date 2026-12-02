@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import hashlib
+import json
 import shlex
 import shutil
 import subprocess
@@ -18,6 +20,8 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, render_template, request, send_file
 from PIL import Image, ImageOps
 from pdf2image import convert_from_path, pdfinfo_from_path
+
+from zpl import image_to_zpl, to_monochrome
 
 try:
     from pillow_heif import register_heif_opener
@@ -36,10 +40,16 @@ PRINTER_PORT = os.environ.get("PRINTER_PORT", "631")
 PRINTER_NAME = os.environ.get("PRINTER_NAME", "Zebra")
 PAGE_SIZE = os.environ.get("PAGE_SIZE", "w295h595")
 LP_OPTIONS = os.environ.get("LP_OPTIONS", "")
+# Kompatibilitätsmodus: altes Verfahren (PDF an CUPS, CUPS rechnet um)
+COMPAT_MODE = os.environ.get("COMPAT_MODE", "false").lower() in ("1", "true", "yes", "on")
+THRESHOLD = min(254, max(1, int(os.environ.get("THRESHOLD", "128") or 128)))
 LISTEN_PORT = int(os.environ.get("LISTEN_PORT", "8099"))
 
-# Zielformat: 104 x 210 mm. 12 px/mm (= 304,8 dpi) ergibt exakte Seitengröße im PDF.
+# Zielformat: 104 x 210 mm.
 LABEL_W_MM, LABEL_H_MM = 104, 210
+# Direktdruck (ZPL): 203 dpi -> 832 x 1680 Punkte
+ZPL_W_PX, ZPL_H_PX = 832, 1680
+# Kompatibilitätsmodus (PDF): 12 px/mm (= 304,8 dpi) ergibt exakte Seitengröße im PDF.
 PX_PER_MM = 12
 LABEL_W_PX, LABEL_H_PX = LABEL_W_MM * PX_PER_MM, LABEL_H_MM * PX_PER_MM
 LABEL_DPI = PX_PER_MM * 25.4
@@ -148,18 +158,20 @@ def source_image(d: Path, page: int) -> Image.Image:
     return Image.open(d / "source.png")
 
 
-def build_label(d: Path, page: int, rotation: int, crop) -> Image.Image:
+def build_label(d: Path, page: int, rotation: int, crop,
+                size: tuple[int, int] = (LABEL_W_PX, LABEL_H_PX)) -> Image.Image:
+    tw, th = size  # Zielgröße in Pixeln
     img = rotate(flatten(source_image(d, page)), rotation)
     W, H = img.size
     x, y, w, h = crop
     # Zuschnitt in Pixeln (darf über die Seite hinausragen)
     cx0, cy0, cw, ch = x * W, y * H, w * W, h * H
 
-    # Seitenverhältnis erhalten, auf 104 x 210 mm einpassen, zentrieren
-    scale = min(LABEL_W_PX / cw, LABEL_H_PX / ch)
-    off_x = (LABEL_W_PX - cw * scale) / 2
-    off_y = (LABEL_H_PX - ch * scale) / 2
-    canvas = Image.new("L", (LABEL_W_PX, LABEL_H_PX), 255)
+    # Seitenverhältnis erhalten, auf 104 x 210 mm einpassen, zentrieren, weiß auffüllen
+    scale = min(tw / cw, th / ch)
+    off_x = (tw - cw * scale) / 2
+    off_y = (th - ch * scale) / 2
+    canvas = Image.new("L", (tw, th), 255)
 
     # Nur der Teil des Rahmens, der auf der Seite liegt, enthält Bildinhalt – Rest bleibt weiß
     ix0, iy0 = max(0, round(cx0)), max(0, round(cy0))
@@ -180,18 +192,38 @@ def save_label_pdf(label: Image.Image, path: Path) -> None:
     label.save(path, "PDF", resolution=LABEL_DPI, title="Versandlabel")
 
 
-def lp_command(pdf: Path) -> list[str]:
-    cmd = [
-        "lp",
-        "-h", f"{PRINTER_HOST}:{PRINTER_PORT}",
-        "-d", PRINTER_NAME,
-        "-o", f"PageSize={PAGE_SIZE}",
-        "-t", "Labeldruck",
-    ]
+def lp_command(path: Path, raw: bool) -> list[str]:
+    cmd = ["lp", "-h", f"{PRINTER_HOST}:{PRINTER_PORT}", "-d", PRINTER_NAME, "-t", "Labeldruck"]
+    if raw:
+        cmd += ["-o", "raw"]          # ZPL unverändert an den Drucker, CUPS rechnet nichts um
+    else:
+        cmd += ["-o", f"PageSize={PAGE_SIZE}"]
     for opt in shlex.split(LP_OPTIONS or ""):
         cmd += ["-o", opt]
-    cmd.append(str(pdf))
+    cmd.append(str(path))
     return cmd
+
+
+def render_output(d: Path, page: int, rotation: int, crop) -> dict:
+    """Erzeugt Druckdatei + Vorschaubild (mit Cache, damit Vorschau und Druck nicht doppelt rechnen)."""
+    mode = "pdf" if COMPAT_MODE else "zpl"
+    key = hashlib.sha1(json.dumps(
+        [mode, THRESHOLD, page, rotation, [round(v, 6) for v in crop]]).encode()).hexdigest()[:16]
+    out = {"mode": mode, "preview": d / f"out-{key}.png",
+           "file": d / f"out-{key}.{'pdf' if COMPAT_MODE else 'zpl'}"}
+    if out["file"].exists() and out["preview"].exists():
+        return out
+    t0 = time.monotonic()
+    if COMPAT_MODE:
+        label = build_label(d, page, rotation, crop)
+        save_label_pdf(label, out["file"])
+        label.resize((ZPL_W_PX, ZPL_H_PX), Image.Resampling.LANCZOS).save(out["preview"], optimize=True)
+    else:
+        mono = to_monochrome(build_label(d, page, rotation, crop, (ZPL_W_PX, ZPL_H_PX)), THRESHOLD)
+        out["file"].write_text(image_to_zpl(mono), encoding="ascii")
+        mono.save(out["preview"], optimize=True)
+    log.info("Label erzeugt (%s) in %.2f s", mode, time.monotonic() - t0)
+    return out
 
 
 # --- Routen ---------------------------------------------------------------
@@ -371,27 +403,35 @@ def autocrop():
     return jsonify(ok=True, crop={"x": x0 / W, "y": y0 / H, "w": (x1 - x0) / W, "h": (y1 - y0) / H})
 
 
-def _render(data: dict) -> tuple[Path, Path]:
-    d = job_dir(str(data.get("id", "")))
-    page, rotation, crop = parse_params(data)
-    label = build_label(d, page, rotation, crop)
-    pdf = d / "label.pdf"
-    save_label_pdf(label, pdf)
-    return d, pdf
-
-
 @app.post("/api/pdf")
 def make_pdf():
-    _, pdf = _render(request.get_json(silent=True) or {})
+    data = request.get_json(silent=True) or {}
+    d = job_dir(str(data.get("id", "")))
+    page, rotation, crop = parse_params(data)
+    pdf = d / "label.pdf"
+    save_label_pdf(build_label(d, page, rotation, crop), pdf)
     return send_file(pdf, mimetype="application/pdf", as_attachment=True,
                      download_name="label-104x210.pdf")
+
+
+@app.post("/api/render")
+def render_preview():
+    """Vollbild-Vorschau vor dem Druck: genau das Bild, das gedruckt wird."""
+    data = request.get_json(silent=True) or {}
+    d = job_dir(str(data.get("id", "")))
+    out = render_output(d, *parse_params(data))
+    resp = send_file(out["preview"], mimetype="image/png")
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Label-Mode"] = out["mode"]
+    return resp
 
 
 @app.post("/api/print")
 def print_label():
     data = request.get_json(silent=True) or {}
-    _, pdf = _render(data)
-    cmd = lp_command(pdf)
+    d = job_dir(str(data.get("id", "")))
+    out = render_output(d, *parse_params(data))
+    cmd = lp_command(out["file"], raw=out["mode"] == "zpl")
     log.info("Drucke: %s", " ".join(shlex.quote(c) for c in cmd))
     try:
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
@@ -402,21 +442,22 @@ def print_label():
             f"Zeitüberschreitung: Der Druckserver {PRINTER_HOST}:{PRINTER_PORT} antwortet nicht."
         )), 504
 
-    out = (res.stdout or "").strip()
+    stdout = (res.stdout or "").strip()
     err = (res.stderr or "").strip()
     if res.returncode != 0:
-        log.error("lp fehlgeschlagen (%s): %s %s", res.returncode, out, err)
-        return jsonify(ok=False, error=err or out or f"lp beendet mit Code {res.returncode}"), 502
+        log.error("lp fehlgeschlagen (%s): %s %s", res.returncode, stdout, err)
+        return jsonify(ok=False, error=err or stdout or f"lp beendet mit Code {res.returncode}"), 502
 
-    m = re.search(r"request id is (\S+)", out)
+    m = re.search(r"request id is (\S+)", stdout)
     job = m.group(1) if m else ""
-    log.info("Druckauftrag gesendet: %s", job or out)
-    return jsonify(ok=True, job=job, message=out)
+    log.info("Druckauftrag gesendet: %s", job or stdout)
+    return jsonify(ok=True, job=job, mode=out["mode"])
 
 
 @app.get("/api/status")
 def status():
-    info = {"printer": PRINTER_NAME, "host": PRINTER_HOST, "port": PRINTER_PORT, "page_size": PAGE_SIZE}
+    info = {"printer": PRINTER_NAME, "host": PRINTER_HOST, "port": PRINTER_PORT,
+            "mode": "pdf" if COMPAT_MODE else "zpl"}
     try:
         res = subprocess.run(
             ["lpstat", "-h", f"{PRINTER_HOST}:{PRINTER_PORT}", "-p", PRINTER_NAME],

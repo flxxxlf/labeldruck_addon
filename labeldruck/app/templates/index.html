@@ -96,9 +96,6 @@
             </div>
             <div id="stageLoading" class="loading" hidden><div class="spinner"></div></div>
           </div>
-          <button id="pip" class="pip" type="button" aria-label="Druckvorschau vergrößern">
-            <canvas id="pipCanvas"></canvas>
-          </button>
         </div>
 
         <div class="segmented glass" role="radiogroup" aria-label="Zuschnitt">
@@ -107,7 +104,7 @@
           </button>
           <button type="button" role="radio" data-lock="0" aria-checked="false">Frei</button>
         </div>
-        <p id="modeHint" class="mode-hint">Der Rahmen hat genau das Druckformat – was darin liegt, wird gedruckt.</p>
+        <p id="modeHint" class="mode-hint">Rahmen = Druckformat. Verschieben mit einem Finger, größer/kleiner an Ecken, Kanten oder mit zwei Fingern – auch über den Seitenrand hinaus (wird weiß).</p>
 
         <div class="tools">
           <button id="rotLeft" class="tool" type="button">
@@ -129,18 +126,30 @@
         </div>
       </div>
 
-      <aside class="col-side">
-        <div class="preview-card glass">
-          <div class="preview-head">
-            <h3>Druckvorschau</h3>
-            <span>{{ label_w }} × {{ label_h }} mm</span>
-          </div>
-          <div class="preview-frame"><canvas id="resultCanvas"></canvas></div>
-          <p id="orientHint" class="warn" hidden>Der Ausschnitt liegt quer – drehen, damit das Label größer gedruckt wird.</p>
-        </div>
-      </aside>
     </section>
   </main>
+
+  <!-- Vollbild-Druckvorschau (erscheint nach Tipp auf „Drucken“) -->
+  <div id="printSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+    <div class="sheet-head">
+      <button id="sheetCancel" class="pill glass" type="button">Abbrechen</button>
+      <div class="sheet-title">
+        <strong id="sheetTitle">Druckvorschau</strong>
+        <small id="sheetInfo"></small>
+      </div>
+      <span class="sheet-spacer"></span>
+    </div>
+    <div id="sheetBody" class="sheet-body">
+      <img id="sheetImg" alt="So wird das Label gedruckt">
+    </div>
+    <p class="sheet-hint">Antippen zum Vergrößern – so prüfst du Barcodes und Schrift.</p>
+    <div class="sheet-actions">
+      <button id="sheetPrint" class="btn primary print" type="button">
+        <svg viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        Jetzt drucken
+      </button>
+    </div>
+  </div>
 
   <!-- Meldung (Erfolg / Fehler) -->
   <div id="toast" class="toast glass" role="status" aria-live="polite" hidden>

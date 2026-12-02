@@ -16,12 +16,16 @@ Zebra-Labeldrucker drucken – optimiert für iPhone und iPad.
   genau was im Rahmen liegt, wird gedruckt. Im Modus „Frei“ wird mit weißem Rand eingepasst.
 - **Über den Rand hinaus**: Der Rahmen darf über die Seite hinausragen. Der Bereich außerhalb
   (weiß gestreift) wird weiß gedruckt – nichts wird abgeschnitten.
-- **Live-Druckvorschau** während des Zuschneidens (iPhone: kleines Bild in der Ecke, antippen zum Vergrößern).
+- **Rahmen größer/kleiner**: an Ecken und Kanten ziehen oder mit zwei Fingern auseinander-/zusammenziehen.
+- **Vollbild-Druckvorschau** nach Tipp auf „Drucken“ – genau das Bild, das gedruckt wird
+  (antippen zum Vergrößern, um Barcodes zu prüfen), dann **Jetzt drucken**.
 - **Drehen** in 90-Grad-Schritten (der Rahmen dreht mit).
 - **„Automatisch zuschneiden“** entfernt den weißen Rand – nur auf Knopfdruck, nie automatisch.
 - **Ergebnis-Vorschau**: Das Label wird auf genau **104 × 210 mm (Hochformat)** eingepasst,
   das Seitenverhältnis bleibt erhalten. Es entsteht ein PDF genau in dieser Seitengröße.
-- **Drucken per IPP** an den CUPS-Server (`lp -h host:port -d Zebra -o PageSize=w295h595`).
+- **Schneller Direktdruck**: Das Add-on erzeugt selbst eine ZPL-Grafik (832 × 1680 Punkte, 203 dpi,
+  reines Schwarzweiß ohne Dithering) und sendet sie per `lp -h host:port -d Zebra -o raw` an CUPS.
+  Optional gibt es den Kompatibilitätsmodus mit dem alten PDF-Weg.
 - Deutliche **Erfolgs-/Fehlermeldung**, Knopf **„Nochmal drucken“**, PDF zum Ansehen/Speichern.
 - Zugriff über die **Seitenleiste** (Ingress, Symbol `mdi:printer`) und zusätzlich über
   **Port 8099** ohne Home-Assistant-Login im Heimnetz.
@@ -49,7 +53,9 @@ Zebra-Labeldrucker drucken – optimiert für iPhone und iPad.
 | `printer_host` | `192.168.178.XX`   | IP-Adresse bzw. Hostname des CUPS-Servers                      |
 | `printer_port` | `631`              | IPP-Port des CUPS-Servers                                      |
 | `printer_name` | `Zebra`            | Name der Druckwarteschlange in CUPS                            |
-| `page_size`    | `w295h595`         | CUPS-Seitengröße (104 × 210 mm in Punkt)                       |
+| `compat_mode`  | `false`            | Kompatibilitätsmodus: PDF an CUPS statt ZPL-Direktdruck        |
+| `threshold`    | `128`              | Schwellwert Schwarzweiß (1–254, höher = kräftiger/dunkler)     |
+| `page_size`    | `w295h595`         | CUPS-Seitengröße, nur im Kompatibilitätsmodus                  |
 | `lp_options`   | *(leer)*           | Optionale weitere `-o`-Optionen, z. B. `Darkness=20 media=…`  |
 
 Beispiel:
@@ -58,15 +64,30 @@ Beispiel:
 printer_host: "192.168.178.50"
 printer_port: 631
 printer_name: "Zebra"
+compat_mode: false
+threshold: 128
 page_size: "w295h595"
 lp_options: ""
 ```
 
-Daraus entsteht beim Drucken dieser Befehl:
+Daraus entsteht beim Drucken dieser Befehl (Direktdruck, Standard):
 
 ```text
-lp -h 192.168.178.50:631 -d Zebra -o PageSize=w295h595 -t Labeldruck label.pdf
+lp -h 192.168.178.50:631 -d Zebra -t Labeldruck -o raw label.zpl
 ```
+
+Die ZPL-Datei enthält eine komprimierte Grafik `^XA^PW832^LL1680^FO0,0^GFA,…^FS^XZ` und ist meist
+nur wenige Kilobyte groß – deshalb druckt der Zebra praktisch sofort.
+
+Im **Kompatibilitätsmodus** (`compat_mode: true`) wird wie früher ein PDF geschickt:
+
+```text
+lp -h 192.168.178.50:631 -d Zebra -t Labeldruck -o PageSize=w295h595 label.pdf
+```
+
+Tipp: Ist der Druck zu hell oder zu fett, `threshold` anpassen (z. B. 150 für kräftiger, 110 für
+feiner). Druckt der Zebra im Direktdruck gar nichts, kurz den Kompatibilitätsmodus testen und prüfen,
+ob die CUPS-Warteschlange Rohdaten annimmt.
 
 Der CUPS-Server muss Druckaufträge aus dem Netz annehmen (in CUPS „Drucker freigeben“ bzw.
 `cupsctl --share-printers`). Oben rechts in der Oberfläche zeigt ein Punkt an, ob der Drucker
@@ -116,16 +137,19 @@ Danach in Mail/Dateien: **Teilen → Labeldruck** – das Label öffnet sich dir
    erscheint ein Feld: gedrückt halten → **Einfügen**.
 2. Bei mehrseitigen PDFs die Seite oben über die Miniaturen wählen.
 3. Bei Bedarf drehen und den Rahmen anpassen oder **Automatisch zuschneiden** antippen.
-4. Die **Druckvorschau** zeigt live, wie das Label auf 104 × 210 mm aussieht.
-5. **Drucken** – grüne Meldung bei Erfolg, rote Meldung mit Fehlertext bei Problemen.
+4. **Drucken** antippen: Die Vollbild-Vorschau zeigt genau das Schwarzweiß-Bild, das gedruckt wird.
+   Antippen vergrößert es (Barcodes prüfen). Mit **Jetzt drucken** bestätigen.
+5. Grüne Meldung bei Erfolg, rote Meldung mit Fehlertext bei Problemen.
    Mit **Nochmal drucken** wird dasselbe Label erneut gedruckt.
 
 ## Technik
 
 - Basis: Home-Assistant-Base-Image (Alpine), Python 3 mit Flask/Waitress, Pillow,
   pillow-heif, pdf2image (Poppler) und cups-client.
-- PDF-Seiten werden mit 300 dpi gerastert. Das Label wird mit 12 px/mm (304,8 dpi)
-  in Graustufen erzeugt; die PDF-Seite ist exakt 294,8 × 595,3 pt (104 × 210 mm).
+- PDF-Seiten werden mit 300 dpi gerastert. Direktdruck: Das Label wird auf 832 × 1680 Punkte
+  (203 dpi) eingepasst, weiß aufgefüllt, mit festem Schwellwert in Schwarzweiß gewandelt und als
+  ZPL `^GFA` mit ZPL-ASCII-Kompression kodiert. Kompatibilitätsmodus: Graustufen-PDF mit exakt
+  294,8 × 595,3 pt (104 × 210 mm).
 - Hochgeladene Dateien liegen nur temporär im Container und werden nach 6 Stunden gelöscht.
 - Getestet für amd64 (z. B. Celeron J4105); aarch64 wird ebenfalls gebaut.
 

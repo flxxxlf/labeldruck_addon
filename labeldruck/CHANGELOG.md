@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0
+
+- **Schnellerer Druck (Direktdruck):** Das Add-on rechnet das Label selbst auf 832 × 1680 Punkte
+  (104 × 210 mm bei 203 dpi) um, wandelt es mit festem Schwellwert ohne Dithering in reines
+  Schwarzweiß und sendet es als komprimierte ZPL-Grafik per `lp -o raw` – CUPS rechnet nichts mehr um.
+- Neue Optionen **Kompatibilitätsmodus** (alter PDF-Weg, Standard: aus) und **Schwellwert**.
+- **Vollbild-Druckvorschau** nach Tipp auf „Drucken“ mit genau dem Bild, das gedruckt wird
+  (antippen zum Vergrößern). Die kleinen Vorschauen beim Zuschneiden sind entfallen.
+- Zuschneiden: Rahmen auch im Labelformat an den Kanten und mit zwei Fingern größer/kleiner ziehen,
+  auch über den Seitenrand hinaus. Größerer Zuschneidebereich und größere Griffe auf dem Handy.
+
 ## 1.3.0
 
 - Einfügen robuster: Dateien werden am Inhalt erkannt (PDF auch ohne Dateityp), kopierte Links

@@ -1,0 +1,28 @@
+configuration:
+  printer_host:
+    name: Drucker-Host
+    description: IP-Adresse oder Hostname des CUPS-Servers.
+  printer_port:
+    name: Drucker-Port
+    description: IPP-Port des CUPS-Servers (meist 631).
+  printer_name:
+    name: Druckername
+    description: Name der Warteschlange in CUPS, z. B. Zebra.
+  compat_mode:
+    name: Kompatibilitätsmodus
+    description: >-
+      Aus (empfohlen): Das Add-on erzeugt ZPL selbst und sendet es roh an den Drucker – schnell und
+      scharf. An: altes Verfahren, ein PDF wird an CUPS geschickt und dort umgerechnet.
+  threshold:
+    name: Schwellwert Schwarzweiß
+    description: >-
+      Graustufe (1–254), ab der ein Punkt weiß bleibt. Höher = mehr wird schwarz (kräftiger),
+      niedriger = heller. Standard 128.
+  page_size:
+    name: Seitengröße (nur Kompatibilitätsmodus)
+    description: CUPS-Seitengröße für den PDF-Druck, Standard w295h595 (104 × 210 mm).
+  lp_options:
+    name: Weitere lp-Optionen
+    description: Optionale zusätzliche -o-Optionen für lp, durch Leerzeichen getrennt.
+network:
+  8099/tcp: Weboberfläche ohne Home-Assistant-Login (Heimnetz)

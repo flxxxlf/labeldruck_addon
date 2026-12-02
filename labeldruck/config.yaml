@@ -1,5 +1,5 @@
 name: Labeldruck
-version: "1.3.0"
+version: "1.4.0"
 slug: labeldruck
 description: Versandlabels (PDF/Bild) hochladen, zuschneiden, drehen und auf dem Zebra-Labeldrucker drucken
 url: https://github.com/flxxxlf/labeldruck_addon
@@ -23,11 +23,15 @@ options:
   printer_host: "192.168.178.XX"
   printer_port: 631
   printer_name: "Zebra"
+  compat_mode: false
+  threshold: 128
   page_size: "w295h595"
   lp_options: ""
 schema:
   printer_host: str
   printer_port: port
   printer_name: str
+  compat_mode: bool
+  threshold: int(1,254)
   page_size: str
   lp_options: str?

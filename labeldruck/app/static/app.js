@@ -12,8 +12,9 @@
     pasteBtn: $("pasteBtn"), pasteZone: $("pasteZone"), pasteHint: $("pasteHint"),
     pageStrip: $("pageStrip"), stageWrap: $("stageWrap"), stage: $("stage"), canvas: $("imageCanvas"),
     crop: $("cropBox"), stageLoading: $("stageLoading"), rotLeft: $("rotLeft"), rotRight: $("rotRight"),
-    autoCrop: $("autoCrop"), resetCrop: $("resetCrop"), result: $("resultCanvas"), orientHint: $("orientHint"),
-    pip: $("pip"), pipCanvas: $("pipCanvas"), modeHint: $("modeHint"),
+    autoCrop: $("autoCrop"), resetCrop: $("resetCrop"), modeHint: $("modeHint"),
+    sheet: $("printSheet"), sheetImg: $("sheetImg"), sheetBody: $("sheetBody"), sheetCancel: $("sheetCancel"),
+    sheetPrint: $("sheetPrint"), sheetInfo: $("sheetInfo"),
     actionBar: $("actionBar"), printBtn: $("printBtn"), reprintBtn: $("reprintBtn"), pdfBtn: $("pdfBtn"), newBtn: $("newBtn"),
     toast: $("toast"), toastIcon: $("toastIcon"), toastTitle: $("toastTitle"), toastText: $("toastText"), toastClose: $("toastClose"),
     busy: $("busy"), busyText: $("busyText"), chip: $("printerChip"), chipText: $("printerText"),
@@ -115,7 +116,11 @@
     el.editView.hidden = false;
     el.actionBar.hidden = false;
     resetPasteZone();
-    return loadPage(1);
+    return loadPage(1).then(() => {
+      // Seitenauswahl + Zuschneidebereich ganz ins Bild holen
+      const top = (state.pages > 1 ? el.pageStrip : el.stageWrap).getBoundingClientRect().top + window.scrollY - 8;
+      window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    });
   }
 
   async function sendToServer(path, body) {
@@ -317,7 +322,7 @@
         el.stageLoading.hidden = true;
         buildRotated();
         if (!state.crop) state.crop = defaultCrop();
-        renderCrop();
+        layout();
         resolve();
       };
       img.onerror = () => {
@@ -341,8 +346,17 @@
   function margins() {
     const k = kRatio();
     const h = Math.max(1, 1 / k), w = k * h;
-    return { mx: Math.max((w - 1) / 2, 0) + 0.08, my: Math.max((h - 1) / 2, 0) + 0.08 };
+    return { mx: Math.max((w - 1) / 2, 0) + 0.05, my: Math.max((h - 1) / 2, 0) + 0.05 };
   }
+  // Angezeigter Rand: nur so viel, wie der Rahmen gerade über die Seite hinausragt (+ etwas Luft)
+  function viewMargins() {
+    const c = state.crop, pad = 0.04;
+    if (!c) return { mx: pad, my: pad };
+    const { mx: maxX, my: maxY } = margins();
+    const ox = Math.max(0, -c.x, c.x + c.w - 1), oy = Math.max(0, -c.y, c.y + c.h - 1);
+    return { mx: Math.min(maxX, ox + pad), my: Math.min(maxY, oy + pad) };
+  }
+
   function bounds() {
     const { mx, my } = margins();
     return { x0: -mx, y0: -my, x1: 1 + mx, y1: 1 + my };
@@ -377,9 +391,9 @@
     });
     el.crop.classList.toggle("locked", on);
     el.modeHint.textContent = on
-      ? "Der Rahmen hat genau das Druckformat – was darin liegt, wird gedruckt."
-      : "Freier Rahmen – das Ergebnis wird mit weißem Rand ins Druckformat eingepasst.";
-    if (on && state.rotated) { state.crop = toRatio(state.crop); renderCrop(); }
+      ? "Rahmen = Druckformat. Verschieben mit einem Finger, größer/kleiner an Ecken, Kanten oder mit zwei Fingern – auch über den Seitenrand hinaus (wird weiß)."
+      : "Freier Rahmen – wird mit weißem Rand ins Druckformat eingepasst. Größer/kleiner an Ecken, Kanten oder mit zwei Fingern.";
+    if (on && state.rotated) { state.crop = toRatio(state.crop); layout(); }
   }
   segButtons.forEach((b) => b.addEventListener("click", () => { setLock(b.dataset.lock === "1"); saveCurrentPage(); }));
 
@@ -412,7 +426,7 @@
     hideToast();
     buildRotated();
     if (state.lock) state.crop = toRatio(state.crop);
-    renderCrop();
+    layout();
     saveCurrentPage();
   }
   el.rotLeft.addEventListener("click", () => rotate(-1));
@@ -428,8 +442,11 @@
     const cs = getComputedStyle(wrap);
     const availW = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const wide = window.matchMedia("(min-width: 900px)").matches;
-    const availH = Math.max(260, window.innerHeight * (wide ? 0.58 : 0.52));
-    const { mx, my } = margins();
+    // So hoch wie möglich, aber Kopf, Seitenleiste und schwebende Druckleiste frei lassen
+    const chrome = el.pageStrip.hidden ? 190 : 270;
+    const availH = Math.max(280, Math.min(window.innerHeight * (wide ? 0.7 : 1), window.innerHeight - chrome)
+      - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    const { mx, my } = viewMargins();
     const s = Math.min(availW / (src.width * (1 + 2 * mx)), availH / (src.height * (1 + 2 * my)));
     disp = { w: Math.round(src.width * s), h: Math.round(src.height * s) };
     disp.ox = Math.round(src.width * s * mx);
@@ -459,60 +476,49 @@
       width: c.w * disp.w + "px",
       height: c.h * disp.h + "px",
     });
-    scheduleResult();
   }
-
-  let resultPending = false;
-  function scheduleResult() {
-    if (resultPending) return;
-    resultPending = true;
-    requestAnimationFrame(() => {
-      resultPending = false;
-      drawResult(el.result, 340);
-      drawResult(el.pipCanvas, el.pip.classList.contains("big") ? 280 : 120);
-    });
-  }
-
-  function drawResult(cv, width) {
-    const src = state.rotated;
-    if (!src || !state.crop) return;
-    const W = width, H = Math.round(width / LABEL_RATIO);
-    if (cv.width !== W) { cv.width = W; cv.height = H; }
-    const ctx = cv.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, W, H);
-    const c = state.crop;
-    const sx = c.x * src.width, sy = c.y * src.height, sw = c.w * src.width, sh = c.h * src.height;
-    if (sw < 1 || sh < 1) return;
-    const s = Math.min(W / sw, H / sh);
-    const ox = (W - sw * s) / 2, oy = (H - sh * s) / 2;
-    const ix0 = Math.max(sx, 0), iy0 = Math.max(sy, 0);
-    const ix1 = Math.min(sx + sw, src.width), iy1 = Math.min(sy + sh, src.height);
-    if (ix1 > ix0 && iy1 > iy0) {
-      ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(src, ix0, iy0, ix1 - ix0, iy1 - iy0,
-        ox + (ix0 - sx) * s, oy + (iy0 - sy) * s, (ix1 - ix0) * s, (iy1 - iy0) * s);
-    }
-    if (cv === el.result) el.orientHint.hidden = !(sw > sh * 1.15);
-  }
-
-  el.pip.addEventListener("click", () => { el.pip.classList.toggle("big"); scheduleResult(); });
 
   window.addEventListener("resize", () => requestAnimationFrame(layout));
   window.addEventListener("orientationchange", () => setTimeout(layout, 250));
 
   // ---------- Zuschneide-Rahmen (Pointer Events: Finger, Stift, Maus) ----------
+  // Ein Finger: verschieben, an Ecken/Kanten größer und kleiner ziehen, außerhalb neu aufziehen.
+  // Zwei Finger: Rahmen auseinander-/zusammenziehen (größer/kleiner) und gleichzeitig verschieben.
   let drag = null;
+  const pointers = new Map();     // pointerId -> {x, y} in Bildschirm-Pixeln
 
   function pointFromEvent(e) {
     const r = el.canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   }
+  const toNorm = (pt) => {
+    const r = el.canvas.getBoundingClientRect();
+    return { x: (pt.x - r.left) / r.width, y: (pt.y - r.top) / r.height };
+  };
+
+  function pinchInfo() {
+    const [p1, p2] = [...pointers.values()];
+    return { dist: Math.hypot(p2.x - p1.x, p2.y - p1.y), mid: toNorm({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }) };
+  }
+
+  function startPinch(orig) {
+    const info = pinchInfo();
+    drag = { mode: "pinch", startDist: Math.max(info.dist, 1), startMid: info.mid, orig };
+  }
 
   function onDown(e) {
     if (!state.rotated || !state.crop || (e.pointerType === "mouse" && e.button !== 0)) return;
-    if (drag) return; // nur ein Finger
     e.preventDefault();
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { el.stage.setPointerCapture(e.pointerId); } catch (_) { /* ignorieren */ }
+
+    if (pointers.size === 2) {
+      // Zweiter Finger: in Zwei-Finger-Zoom wechseln (vom Rahmen vor dem ersten Finger aus)
+      startPinch(drag && drag.orig ? drag.orig : { ...state.crop });
+      return;
+    }
+    if (pointers.size > 2 || drag) return;
+
     const p = pointFromEvent(e);
     let mode = e.target.dataset && e.target.dataset.mode;
     if (!mode) mode = el.crop.contains(e.target) ? "move" : "new";
@@ -525,7 +531,6 @@
       // Ecke: gegenüberliegende Ecke bleibt fest
       drag.anchor = { x: mode.includes("w") ? o.x + o.w : o.x, y: mode.includes("n") ? o.y + o.h : o.y };
     }
-    try { el.stage.setPointerCapture(e.pointerId); } catch (_) { /* ignorieren */ }
   }
 
   // Rahmen im Labelformat von einem festen Ankerpunkt aus aufziehen
@@ -540,14 +545,39 @@
     return { x: dirX > 0 ? a.x : a.x - w, y: dirY > 0 ? a.y : a.y - h, w, h };
   }
 
+  // Rahmen um seinen Mittelpunkt skalieren (Seitenverhältnis bleibt), in den Grenzen halten
+  function scaledBox(o, factor, center, b) {
+    const maxF = Math.min((b.x1 - b.x0) / o.w, (b.y1 - b.y0) / o.h);
+    const minF = MIN_SIZE / Math.min(o.w, o.h);
+    const f = clamp(factor, Math.min(minF, 1), maxF);
+    const w = o.w * f, h = o.h * f;
+    return { x: clamp(center.x - w / 2, b.x0, b.x1 - w), y: clamp(center.y - h / 2, b.y0, b.y1 - h), w, h };
+  }
+
   function onMove(e) {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!drag) return;
     e.preventDefault();
-    const p = pointFromEvent(e);
     const b = bounds();
+    const o = drag.orig, m = drag.mode;
+
+    if (m === "pinch") {
+      if (pointers.size < 2) return;
+      const info = pinchInfo();
+      const center = {
+        x: o.x + o.w / 2 + (info.mid.x - drag.startMid.x),
+        y: o.y + o.h / 2 + (info.mid.y - drag.startMid.y),
+      };
+      state.crop = scaledBox(o, info.dist / drag.startDist, center, b);
+      renderCrop();
+      return;
+    }
+    if (e.pointerId !== drag.id) return;
+
+    const p = pointFromEvent(e);
     const q = { x: clamp(p.x, b.x0, b.x1), y: clamp(p.y, b.y0, b.y1) };
     const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
-    const o = drag.orig, m = drag.mode;
 
     if (m === "move") {
       state.crop = { x: clamp(o.x + dx, b.x0, b.x1 - o.w), y: clamp(o.y + dy, b.y0, b.y1 - o.h), w: o.w, h: o.h };
@@ -557,6 +587,21 @@
       const dirY = m === "new" ? (q.y >= a.y ? 1 : -1) : (m.includes("s") ? 1 : -1);
       const box = ratioFromAnchor(a, q, dirX, dirY, b);
       if (m === "new" || box.h >= MIN_SIZE) state.crop = box;
+    } else if (state.lock) {
+      // Kante im Labelformat: Größe ändert sich proportional, gegenüberliegende Kante bleibt fest
+      const k = kRatio();
+      let h;
+      if (m === "n") h = o.h - dy;
+      else if (m === "s") h = o.h + dy;
+      else if (m === "w") h = (o.w - dx) / k;
+      else h = (o.w + dx) / k;
+      const f = Math.max(h, MIN_SIZE) / o.h;
+      const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
+      const center = {
+        x: m === "w" ? o.x + o.w - (o.w * f) / 2 : m === "e" ? o.x + (o.w * f) / 2 : cx,
+        y: m === "n" ? o.y + o.h - (o.h * f) / 2 : m === "s" ? o.y + (o.h * f) / 2 : cy,
+      };
+      state.crop = scaledBox(o, f, center, b);
     } else if (m === "new") {
       const a = drag.anchor;
       state.crop = { x: Math.min(a.x, q.x), y: Math.min(a.y, q.y), w: Math.abs(q.x - a.x), h: Math.abs(q.y - a.y) };
@@ -572,13 +617,22 @@
   }
 
   function onUp(e) {
-    if (!drag || e.pointerId !== drag.id) return;
-    if (drag.mode === "new" && (state.crop.w < MIN_SIZE || state.crop.h < MIN_SIZE)) {
-      state.crop = drag.orig; // nur angetippt -> alten Rahmen behalten
-      renderCrop();
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (!drag) return;
+    if (drag.mode === "pinch") {
+      // Erst wenn alle Finger weg sind, ist die Geste vorbei
+      if (pointers.size > 0) return;
+    } else {
+      if (e.pointerId !== drag.id) return;
+      if (drag.mode === "new" && (state.crop.w < MIN_SIZE || state.crop.h < MIN_SIZE)) {
+        state.crop = drag.orig; // nur angetippt -> alten Rahmen behalten
+        renderCrop();
+      }
     }
     drag = null;
     hideToast();
+    layout();          // Ansicht an den neuen Rahmen anpassen (Rand nur so groß wie nötig)
     saveCurrentPage();
     updatePageStrip();
   }
@@ -587,16 +641,17 @@
   el.stage.addEventListener("pointermove", onMove);
   el.stage.addEventListener("pointerup", onUp);
   el.stage.addEventListener("pointercancel", onUp);
-  // iOS: Scrollen/Zoomen während des Ziehens verhindern
+  // iOS: Scrollen/Zoomen der Seite während des Ziehens verhindern
   el.stageWrap.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-  // Auch ein Ziehen im dunklen Rand um das Bild startet einen neuen Rahmen
+  ["gesturestart", "gesturechange"].forEach((t) => el.stageWrap.addEventListener(t, (e) => e.preventDefault()));
+  // Auch ein Ziehen im dunklen Rand um das Bild startet einen neuen Rahmen / Zwei-Finger-Geste
   el.stageWrap.addEventListener("pointerdown", (e) => { if (e.target === el.stageWrap) onDown(e); });
 
   // ---------- Zuschneiden ----------
   el.resetCrop.addEventListener("click", () => {
     state.crop = defaultCrop();
     hideToast();
-    renderCrop();
+    layout();
     saveCurrentPage();
   });
 
@@ -610,7 +665,7 @@
       if (r && data.crop.w * r.width > data.crop.h * r.height * 1.15) {
         toast("err", "Tipp: Label liegt quer", "Einmal drehen, dann wird es größer gedruckt.", { autohide: 6000 });
       }
-      renderCrop();
+      layout();
       saveCurrentPage();
       updatePageStrip();
     } catch (e) {
@@ -640,7 +695,64 @@
     }
   }
 
-  el.printBtn.addEventListener("click", () => doPrint(params()));
+  // Vor dem Drucken: Vollbild-Vorschau mit genau dem Bild, das gedruckt wird
+  let sheetParams = null, sheetUrl = null;
+
+  async function showPrintPreview() {
+    const p = params();
+    el.printBtn.disabled = true;
+    busy(true, "Vorschau wird erstellt …");
+    try {
+      const res = await fetch("api/render", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p),
+      });
+      if (!res.ok) {
+        let msg = `Serverfehler (${res.status})`;
+        try { msg = (await res.json()).error || msg; } catch (_) { /* ignorieren */ }
+        throw new Error(msg);
+      }
+      const mode = res.headers.get("X-Label-Mode");
+      if (sheetUrl) URL.revokeObjectURL(sheetUrl);
+      sheetUrl = URL.createObjectURL(await res.blob());
+      await new Promise((resolve) => { el.sheetImg.onload = resolve; el.sheetImg.onerror = resolve; el.sheetImg.src = sheetUrl; });
+      el.sheetInfo.textContent = mode === "pdf"
+        ? `${LABEL_W} × ${LABEL_H} mm · Kompatibilitätsmodus (PDF)`
+        : `${LABEL_W} × ${LABEL_H} mm · 832 × 1680 Punkte · Schwarzweiß`;
+      sheetParams = p;
+      hideToast();
+      el.sheetBody.classList.remove("zoom");
+      el.sheet.hidden = false;
+      document.body.classList.add("sheet-open");
+      el.sheetPrint.focus({ preventScroll: true });
+    } catch (e) {
+      toast("err", "Vorschau nicht möglich", e.message);
+    } finally {
+      busy(false);
+      el.printBtn.disabled = false;
+    }
+  }
+
+  function closeSheet() {
+    el.sheet.hidden = true;
+    document.body.classList.remove("sheet-open");
+  }
+
+  el.printBtn.addEventListener("click", showPrintPreview);
+  el.sheetCancel.addEventListener("click", closeSheet);
+  el.sheetPrint.addEventListener("click", () => { closeSheet(); doPrint(sheetParams || params()); });
+  // Antippen: zwischen „ganz sehen“ und „Originalgröße (Barcodes prüfen)“ wechseln
+  el.sheetImg.addEventListener("click", (e) => {
+    const body = el.sheetBody;
+    const zoomIn = !body.classList.contains("zoom");
+    const r = el.sheetImg.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+    body.classList.toggle("zoom", zoomIn);
+    if (zoomIn) {
+      body.scrollLeft = fx * body.scrollWidth - body.clientWidth / 2;
+      body.scrollTop = fy * body.scrollHeight - body.clientHeight / 2;
+    }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.sheet.hidden) closeSheet(); });
   el.reprintBtn.addEventListener("click", () => doPrint(state.lastPrint || params()));
 
   el.pdfBtn.addEventListener("click", async () => {
