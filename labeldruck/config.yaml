@@ -1,0 +1,33 @@
+name: Labeldruck
+version: "1.0.0"
+slug: labeldruck
+description: Versandlabels (PDF/Bild) hochladen, zuschneiden, drehen und auf dem Zebra-Labeldrucker drucken
+url: https://github.com/flxxxlf/labeldruck_addon
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:printer
+panel_title: Labeldruck
+panel_admin: false
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: Weboberfläche ohne Home-Assistant-Login (Heimnetz)
+webui: "http://[HOST]:[PORT:8099]/"
+options:
+  printer_host: "192.168.178.XX"
+  printer_port: 631
+  printer_name: "Zebra"
+  page_size: "w295h595"
+  lp_options: ""
+schema:
+  printer_host: str
+  printer_port: port
+  printer_name: str
+  page_size: str
+  lp_options: str?
