@@ -169,6 +169,7 @@ einer Fehlermeldung, die sagt, was im Kurzbefehl zu ändern ist.
 | `lp: The printer or class does not exist.` | `printer_name` muss exakt dem Warteschlangennamen in CUPS entsprechen.   |
 | `lp: Forbidden` / `Unauthorized`           | In CUPS Drucker freigeben bzw. Zugriff aus dem Netz erlauben.            |
 | Label zu klein gedruckt                    | Ausschnitt ist quer → einmal drehen, oder enger zuschneiden.             |
+| Text/Adresse fehlt im Label               | Add-on auf Version 1.5.1 oder neuer aktualisieren (Ersatzschriften).     |
 
 Details stehen im Reiter **Protokoll** des Add-ons.
 

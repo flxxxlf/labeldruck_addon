@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- Behoben: Bei manchen PDFs (z. B. DHL-Rücksendeetiketten) fehlte der Text, etwa die Adresse.
+  Diese PDFs enthalten die Schrift (Helvetica/Arial) nicht selbst, und im Add-on war keine
+  Ersatzschrift installiert. Jetzt sind maßgleiche Ersatzschriften (Liberation, DejaVu) dabei.
+
 ## 1.5.0
 
 - Neue Bedienung beim Zuschneiden: ein Finger verschiebt den Rahmen oder zieht ihn an den Ecken
